@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wsn messenger</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Lista contatti -->
+    <aside class="roster">
+      <header class="me">
+        <div class="avatar-frame"><div class="avatar" id="me-avatar">🦋</div></div>
+        <div class="me-text">
+          <div class="me-name" id="me-name">wsn messenger</div>
+          <select id="presence" class="presence" title="Il tuo stato">
+            <option value="online">🟢 Disponibile</option>
+            <option value="offline">⚪ Invisibile</option>
+          </select>
+        </div>
+      </header>
+      <div class="search"><input id="search" type="search" placeholder="Cerca un contatto..."></div>
+      <div class="group-title">▾ Conversazioni <span id="chat-count"></span></div>
+      <ul id="chats" class="chats"></ul>
+      <footer class="statusbar" id="statusbar">Avvio...</footer>
+    </aside>
+
+    <!-- Conversazione -->
+    <main class="convo" id="convo">
+      <div class="empty" id="empty">
+        <div class="logo">wsn</div>
+        <p>Scegli un contatto per iniziare una conversazione.</p>
+      </div>
+      <header class="convo-head hidden" id="convo-head">
+        <div class="avatar-frame small"><img id="peer-pic" alt=""></div>
+        <div>
+          <div class="peer-name" id="peer-name"></div>
+          <div class="peer-sub" id="peer-sub"></div>
+        </div>
+      </header>
+      <section class="log hidden" id="log"></section>
+      <div class="typing hidden" id="typing"></div>
+      <form class="compose hidden" id="compose">
+        <div class="toolbar">
+          <button type="button" class="tool" title="Emoticon (da fare)" disabled>😊</button>
+          <button type="button" class="tool" title="Trillo (da fare)" disabled>📳</button>
+        </div>
+        <div class="compose-row">
+          <textarea id="text" rows="3" placeholder="Scrivi un messaggio..."></textarea>
+          <button type="submit" class="send">Invia</button>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- Abbinamento -->
+  <div class="overlay hidden" id="pair">
+    <div class="window">
+      <div class="window-title">Accedi a wsn messenger</div>
+      <div class="window-body">
+        <p id="pair-msg">Inquadra il codice con WhatsApp sul telefono:<br>
+          <small>Impostazioni → Dispositivi collegati → Collega un dispositivo</small></p>
+        <img id="qr" alt="QR di abbinamento">
+        <button id="start" class="send hidden">Avvia sessione</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

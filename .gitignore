@@ -1,0 +1,11 @@
+# build
+build/bin/
+/wsn
+/wsn.exe
+/wsn-record
+
+# payload registrati: contengono dati personali veri
+payloads/
+
+# wails
+frontend/wailsjs/
