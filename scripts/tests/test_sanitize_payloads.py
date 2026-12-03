@@ -1,6 +1,7 @@
 """Synthetic inputs only: never load local recordings in tests."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sanitize_payloads import Sanitizer, convert
+from sanitize_payloads import Sanitizer, convert, recording_files
 
 
 class SanitizerTests(unittest.TestCase):
@@ -131,6 +132,46 @@ class SanitizerTests(unittest.TestCase):
                 convert(source, output)
             self.assertFalse(output.exists())
             self.assertEqual(list(root.glob(".wsn-fixtures-*")), [])
+
+    def test_scan_preserves_sorted_json_selection(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            nested = root / "nested"
+            nested.mkdir()
+            expected = [root / ".hidden.json", root / "a.json", nested / "z.json"]
+            for path in reversed(expected):
+                path.write_text('{"body":"Synthetic text"}')
+            (root / "ignored.txt").write_text("not JSON")
+            self.assertEqual(recording_files(root, True), sorted(expected))
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0,
+                         "requires Unix permissions without root bypass")
+    def test_unreadable_directory_rejects_entire_batch(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "raw"
+            source.mkdir()
+            (source / "event.json").write_text('{"body":"Synthetic accessible text"}')
+            blocked = source / "blocked"
+            blocked.mkdir()
+            (blocked / "event.json").write_text('{"body":"Synthetic inaccessible text"}')
+            output = root / "output"
+            blocked.chmod(0)
+            try:
+                with self.assertRaises(PermissionError):
+                    convert(source, output)
+                self.assertFalse(output.exists())
+                self.assertEqual(list(root.glob(".wsn-fixtures-*")), [])
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve().parents[1] /
+                                         "sanitize_payloads.py"), str(source), str(output)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn(str(root), result.stdout + result.stderr)
+                self.assertFalse(output.exists())
+            finally:
+                blocked.chmod(0o700)
 
 
 if __name__ == "__main__":

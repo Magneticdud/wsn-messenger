@@ -2,10 +2,12 @@
 """Convert local WAHA recordings to synthetic fixtures (Python 3.9+, stdlib)."""
 
 import argparse
+import fnmatch
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import sys
 import tempfile
 
@@ -89,22 +91,46 @@ def reject_constant(_):
     raise ValueError("non-standard JSON number")
 
 
+def raise_scan_error(error):
+    raise error
+
+
+def recording_files(source, is_directory):
+    if not is_directory:
+        return [source]
+    files = []
+    # One exhaustive scan. os.walk otherwise suppresses scandir errors, which
+    # could publish an incomplete batch when a nested directory is unreadable.
+    for directory, dirs, names in os.walk(source, topdown=True, followlinks=False,
+                                          onerror=raise_scan_error):
+        directory_names = set(dirs)
+        for name in dirs + names:
+            path = Path(directory) / name
+            mode = path.lstat().st_mode  # propagate access/stat errors on Python 3.9+
+            if stat.S_ISLNK(mode):
+                raise ValueError("input tree must not contain symlinks")
+            if name in directory_names:
+                if not stat.S_ISDIR(mode):
+                    raise ValueError("input directory changed during scan")
+            elif fnmatch.fnmatch(name, "*.json"):
+                if not stat.S_ISREG(mode):
+                    raise ValueError("input must contain regular JSON files")
+                files.append(path)
+    return sorted(files)
+
+
 def convert(source, output):
-    if source.is_symlink():
-        raise ValueError("input must not be a symlink")
+    mode = source.lstat().st_mode
+    is_directory = stat.S_ISDIR(mode)
+    if not is_directory and not stat.S_ISREG(mode):
+        raise ValueError("input must be a regular file or directory")
     source, output = source.resolve(), output.absolute()
-    if not source.exists() or source.is_symlink():
-        raise ValueError("input must exist")
     # Never overwrite raw data, reuse an output tree, or recursively ingest output.
     if output.exists() or output.is_symlink():
         raise ValueError("output must be a new directory")
-    if source.is_dir() and (output.resolve() == source or source in output.resolve().parents):
+    if is_directory and (output.resolve() == source or source in output.resolve().parents):
         raise ValueError("output must be outside input")
-    # rglob does not descend into directory symlinks: reject them explicitly
-    # rather than silently publishing an incomplete batch.
-    if source.is_dir() and any(path.is_symlink() for path in source.rglob("*")):
-        raise ValueError("input tree must not contain symlinks")
-    files = sorted(source.rglob("*.json")) if source.is_dir() else [source]
+    files = recording_files(source, is_directory)
     if not files:
         raise ValueError("no JSON inputs")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -112,7 +138,7 @@ def convert(source, output):
     sanitizer = Sanitizer()
     try:
         for index, path in enumerate(files, 1):
-            if path.is_symlink() or not path.is_file():
+            if not stat.S_ISREG(path.lstat().st_mode):
                 raise ValueError("input must contain regular JSON files")
             with path.open(encoding="utf-8") as handle:
                 raw = json.load(handle, parse_constant=reject_constant)

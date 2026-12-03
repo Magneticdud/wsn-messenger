@@ -116,6 +116,8 @@ directory sorgente; file non validi interrompono la conversione prima di
 pubblicare il lotto. Gli errori non riportano frammenti di payload o percorsi.
 La sorgente e tutto il suo albero devono essere privi di link simbolici:
 anche una sottodirectory simbolica interrompe il lotto, senza produrre fixture.
+Anche gli errori di accesso durante la scansione (per esempio una sottodirectory
+non leggibile) interrompono il lotto: non vengono saltate registrazioni in silenzio.
 
 La pulizia è ricorsiva anche dentro `_data`, messaggi citati, contatti e array:
 
