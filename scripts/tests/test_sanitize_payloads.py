@@ -1,0 +1,120 @@
+"""Synthetic inputs only: never load local recordings in tests."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from sanitize_payloads import Sanitizer, convert
+
+
+class SanitizerTests(unittest.TestCase):
+    def test_nested_personal_data_and_unknown_keys(self):
+        raw = {
+            "event": "message", "engine": "GOWS", "session": "Synthetic Shop",
+            "me": {"id": "390001112222@c.us", "pushName": "Synthetic Alice"},
+            "timestamp": 1790000000000,
+            "payload": {
+                "from": "390001112222@c.us", "to": "390003334444@c.us",
+                "body": "Synthetic secret text", "hasMedia": True,
+                "media": {"data": "c2VjcmV0", "base64": "c2VjcmV0",
+                          "url": "https://private.invalid/secret?token=secret"},
+                "_data": {"message": {"imageMessage": {
+                    "jpegThumbnail": "c2VjcmV0", "caption": "Secret caption",
+                    "contextInfo": {"mentionedJid": ["390003334444@c.us"]}}}},
+                "contacts": [{"name": "Synthetic Bob", "phone": 390003334444}],
+                "replyTo": {"body": "Synthetic quoted secret", "from": "390001112222@c.us"},
+                "lastMessage": {"body": "Synthetic last secret", "ackName": "Synthetic ack"},
+                "Synthetic Alice": {"latitude": 45.123, "longitude": 9.123},
+                "bytes": [83, 69, 67, 82, 69, 84],
+                "empty": "", "absent": None,
+            },
+        }
+        clean = Sanitizer().clean(raw)
+        serialized = json.dumps(clean)
+        for secret in ("390001112222", "390003334444", "Synthetic", "secret",
+                       "Secret caption", "c2VjcmV0", "private.invalid", "45.123", "9.123"):
+            self.assertNotIn(secret, serialized)
+        self.assertEqual(clean["event"], "message")
+        self.assertEqual(clean["engine"], "GOWS")
+        self.assertEqual(clean["me"]["id"], clean["payload"]["from"])
+        self.assertEqual(clean["payload"]["to"], clean["payload"]["_data"]["message"]
+                         ["imageMessage"]["contextInfo"]["mentionedJid"][0])
+        self.assertTrue(clean["payload"]["hasMedia"])
+        self.assertEqual(clean["timestamp"], 0)
+        self.assertEqual(clean["payload"]["media"]["base64"], "Zml4dHVyZQ==")
+        self.assertEqual(len(clean["payload"]["contacts"]), 1)
+        self.assertEqual(clean["payload"]["replyTo"]["from"], clean["payload"]["from"])
+        self.assertTrue(clean["payload"]["replyTo"]["body"].startswith("redacted-"))
+        self.assertTrue(clean["payload"]["lastMessage"]["ackName"].startswith("redacted-"))
+
+    def test_metadata_allowlist_and_determinism(self):
+        a = {"event": "private event", "status": "private status", "body": "WORKING"}
+        b = dict(reversed(list(a.items())))
+        self.assertEqual(Sanitizer().clean(a), Sanitizer().clean(b))
+        self.assertNotIn("WORKING", json.dumps(Sanitizer().clean(a)))
+        self.assertEqual(Sanitizer().clean({"status": "WORKING"})["status"], "WORKING")
+
+    def test_batch_is_repeatable_without_source_names_or_mutation(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "raw"
+            source.mkdir()
+            day = source / "private-date"
+            day.mkdir()
+            raw = b'{"event":"message","payload":{"body":"Synthetic secret"}}'
+            recording = day / "private-phone-id.json"
+            recording.write_bytes(raw)
+            first, second = root / "first", root / "second"
+            self.assertEqual(convert(source, first), 1)
+            self.assertEqual(convert(source, second), 1)
+            self.assertEqual([p.name for p in first.iterdir()], ["fixture-0001.json"])
+            self.assertEqual((first / "fixture-0001.json").read_bytes(),
+                             (second / "fixture-0001.json").read_bytes())
+            self.assertEqual(recording.read_bytes(), raw)
+            self.assertEqual((first / "fixture-0001.json").stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(ValueError):
+                convert(source, first)
+            with self.assertRaises(ValueError):
+                convert(source, source / "output")
+
+    def test_invalid_batch_is_not_published_or_echoed(self):
+        for invalid in ('{"body":"secret",', '{"number":NaN}', '["secret"]'):
+            with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as root:
+                root = Path(root)
+                source, output = root / "raw", root / "fixtures"
+                source.mkdir()
+                (source / "a.json").write_text('{"body":"secret"}')
+                (source / "b-secret.json").write_text(invalid)
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve().parents[1] /
+                                         "sanitize_payloads.py"), str(source), str(output)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("secret", result.stdout + result.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(list(root.glob(".wsn-fixtures-*")), [])
+
+    def test_empty_and_symlink_inputs_are_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "raw"
+            source.mkdir()
+            with self.assertRaises(ValueError):
+                convert(source, root / "output")
+            (source / "event.json").write_text('{"body":"secret"}')
+            link = root / "link"
+            link.symlink_to(source, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                convert(link, root / "output")
+            (source / "link.json").symlink_to(source / "event.json")
+            with self.assertRaises(ValueError):
+                convert(source, root / "output")
+
+
+if __name__ == "__main__":
+    unittest.main()

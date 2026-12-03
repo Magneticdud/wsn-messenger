@@ -102,12 +102,52 @@ Di default chiede `*` più `engine.event`, che WAHA esclude da `*`.
 > permessi `0600` e `payloads/` è in `.gitignore`. Vanno ripuliti prima di
 > diventare fixture.
 
+**Trasformare le registrazioni in fixture** (Python 3.9+, senza dipendenze):
+
+```sh
+python3 scripts/sanitize_payloads.py payloads /tmp/wsn-fixtures
+# oppure un solo file JSON; la directory di destinazione deve essere nuova
+```
+
+Lo script cerca ricorsivamente i `.json`, senza modificare gli originali, e
+scrive `fixture-0001.json`, `fixture-0002.json`, ecc. Non copia nomi di file,
+date o percorsi delle registrazioni. La destinazione deve essere fuori dalla
+directory sorgente; file non validi interrompono la conversione prima di
+pubblicare il lotto. Gli errori non riportano frammenti di payload o percorsi.
+
+La pulizia è ricorsiva anche dentro `_data`, messaggi citati, contatti e array:
+
+- stringhe non vuote diventano alias sintetici `redacted-000001`; stringhe
+  identiche nello stesso lotto condividono l'alias, senza salvare una mappa;
+- rimangono soltanto i valori di protocollo elencati in `SAFE_STRINGS`
+  (per esempio evento `message` e motore `GOWS`), nei rispettivi campi;
+- base64 e miniature riconosciute diventano i byte sintetici `fixture` in
+  base64; anche stringhe media in campi sconosciuti vengono sostituite;
+- numeri diventano zero, inclusi telefoni, timestamp, coordinate e byte;
+  booleani, `null`, stringhe vuote, array e oggetti mantengono la loro forma;
+- le chiavi elencate in `SCHEMA_KEYS` restano; le altre diventano alias,
+  perché anche le chiavi di mappe possono contenere nomi o identificativi.
+
+Controllare le fixture prima di versionarle. Questa scelta conservativa
+conserva struttura e uguaglianze esatte, ma non il formato di JID/ID, i valori
+di ack, i tempi o media decodificabili come immagini: per test che li richiedono
+inserire valori **inventati** nelle fixture generate. Per nuovi campi di schema
+si può ampliare `SCHEMA_KEYS` dopo aver verificato che siano nomi fissi di
+protocollo. Non aggiungere dati personali alle liste consentite. L'ordine dei
+file e le uguaglianze possono comunque rivelare relazioni: la pulizia non
+costituisce una garanzia di anonimato per qualsiasi payload arbitrario.
+
+Per la prova CopyaGo, annotare separatamente motore/versione, scenario ed
+esito osservato, collegandoli al nome della fixture ripulita. I test inclusi
+usano solo dati sintetici e non attestano una prova su un'istanza WAHA reale.
+
 ## Sviluppo
 
 ```sh
 go test ./...
 go vet ./internal/... ./cmd/...
 GOOS=windows go build .   # compila anche la GUI senza cgo né WebKitGTK
+python3 -m unittest discover -s scripts/tests -v
 ```
 
 ## Licenza
