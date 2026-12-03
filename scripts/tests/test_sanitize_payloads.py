@@ -115,6 +115,23 @@ class SanitizerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 convert(source, root / "output")
 
+    def test_nested_symlink_directory_rejects_entire_batch(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source, elsewhere = root / "raw", root / "elsewhere"
+            source.mkdir()
+            elsewhere.mkdir()
+            (source / "event.json").write_text('{"body":"Synthetic regular text"}')
+            (elsewhere / "event.json").write_text('{"body":"Synthetic linked text"}')
+            nested = source / "nested"
+            nested.mkdir()
+            (nested / "linked").symlink_to(elsewhere, target_is_directory=True)
+            output = root / "output"
+            with self.assertRaises(ValueError):
+                convert(source, output)
+            self.assertFalse(output.exists())
+            self.assertEqual(list(root.glob(".wsn-fixtures-*")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

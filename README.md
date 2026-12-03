@@ -114,6 +114,8 @@ scrive `fixture-0001.json`, `fixture-0002.json`, ecc. Non copia nomi di file,
 date o percorsi delle registrazioni. La destinazione deve essere fuori dalla
 directory sorgente; file non validi interrompono la conversione prima di
 pubblicare il lotto. Gli errori non riportano frammenti di payload o percorsi.
+La sorgente e tutto il suo albero devono essere privi di link simbolici:
+anche una sottodirectory simbolica interrompe il lotto, senza produrre fixture.
 
 La pulizia è ricorsiva anche dentro `_data`, messaggi citati, contatti e array:
 

@@ -100,6 +100,10 @@ def convert(source, output):
         raise ValueError("output must be a new directory")
     if source.is_dir() and (output.resolve() == source or source in output.resolve().parents):
         raise ValueError("output must be outside input")
+    # rglob does not descend into directory symlinks: reject them explicitly
+    # rather than silently publishing an incomplete batch.
+    if source.is_dir() and any(path.is_symlink() for path in source.rglob("*")):
+        raise ValueError("input tree must not contain symlinks")
     files = sorted(source.rglob("*.json")) if source.is_dir() else [source]
     if not files:
         raise ValueError("no JSON inputs")
