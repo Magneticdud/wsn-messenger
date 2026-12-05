@@ -23,8 +23,8 @@ const state = {
 
 // ---------- utilità ----------
 
-const isGroup = (id) => id.endsWith("@g.us");
-const chatOf = (m) => (m.fromMe ? m.to : m.from);
+// isGroup, chatOf, claimMessage, bumpChatList: logica pura in logic.js (testata con node --test).
+const { isGroup, chatOf, claimMessage, bumpChatList } = window.WsnLogic;
 const phone = (id) => id.replace(/@.*/, "");
 
 function nameOf(chatId) {
@@ -88,20 +88,16 @@ async function loadChats() {
 
 // Porta in cima la chat e aggiorna l'anteprima quando arriva un messaggio.
 function bumpChat(m) {
-  const id = chatOf(m);
-  let c = state.chats.find((c) => c.id === id);
-  if (!c) { c = { id, name: "", picture: "" }; }
-  c.lastMessage = m;
-  state.chats = [c, ...state.chats.filter((x) => x.id !== id)];
-  if (!m.fromMe && id !== state.current) state.unread.add(id);
+  const r = bumpChatList(state.chats, m, state.current);
+  state.chats = r.chats;
+  if (r.unread) state.unread.add(r.chatId);
   renderChats();
 }
 
 // ---------- conversazione ----------
 
 function appendMsg(m) {
-  if (m.id && state.seen.has(m.id)) return;
-  if (m.id) state.seen.add(m.id);
+  if (!claimMessage(state.seen, m)) return;
   const log = $("log");
   const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   const div = document.createElement("div");
