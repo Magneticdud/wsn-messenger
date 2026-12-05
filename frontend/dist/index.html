@@ -20,10 +20,14 @@
           </select>
         </div>
       </header>
+      <div class="account">
+        <label for="account">Account</label>
+        <select id="account" title="Numero di telefono (sessione WAHA)"></select>
+      </div>
       <div class="search"><input id="search" type="search" placeholder="Cerca un contatto..."></div>
       <div class="group-title">▾ Conversazioni <span id="chat-count"></span></div>
       <ul id="chats" class="chats"></ul>
-      <footer class="statusbar" id="statusbar">Avvio...</footer>
+      <footer class="statusbar" id="statusbar" title="Clicca per lo stato e il collegamento dell'account">Avvio...</footer>
     </aside>
 
     <!-- Conversazione -->
@@ -54,15 +58,50 @@
     </main>
   </div>
 
-  <!-- Abbinamento -->
+  <!-- Collegamento di un account: avvio della sessione, QR o codice, nuovo account -->
   <div class="overlay hidden" id="pair">
     <div class="window">
-      <div class="window-title">Accedi a wsn messenger</div>
+      <div class="window-title" id="pair-title">Accedi a wsn messenger</div>
       <div class="window-body">
-        <p id="pair-msg">Inquadra il codice con WhatsApp sul telefono:<br>
-          <small>Impostazioni → Dispositivi collegati → Collega un dispositivo</small></p>
-        <img id="qr" alt="QR di abbinamento">
-        <button id="start" class="send hidden">Avvia sessione</button>
+        <p id="pair-msg"></p>
+
+        <div id="pair-link" class="hidden">
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab" data-mode="qr">Codice QR</button>
+            <button type="button" class="tab" data-mode="code">Numero di telefono</button>
+          </div>
+          <div id="mode-qr">
+            <p>Inquadra il codice con WhatsApp sul telefono:<br>
+              <small>Impostazioni → Dispositivi collegati → Collega un dispositivo</small></p>
+            <img id="qr" alt="QR di abbinamento">
+          </div>
+          <div id="mode-code" class="hidden">
+            <p>Scrivi il numero di questo account, con il prefisso:</p>
+            <form id="code-form" class="row">
+              <input id="phone" type="tel" placeholder="+39 333 1234567" autocomplete="off">
+              <button type="submit" class="send">Ottieni codice</button>
+            </form>
+            <div id="code-out" class="hidden">
+              <div class="pair-code" id="pair-code"></div>
+              <small>Sul telefono: Impostazioni → Dispositivi collegati → Collega un dispositivo →
+                <b>Collega con il numero di telefono</b>, poi digita il codice.</small>
+            </div>
+          </div>
+        </div>
+
+        <form id="new-form" class="hidden">
+          <p>Un account è una sessione WAHA: uno per ogni numero di telefono.</p>
+          <div class="row">
+            <input id="new-name" placeholder="nome, es. negozio" pattern="[A-Za-z0-9_\-]{1,54}"
+              title="Lettere senza accenti, cifre, - e _" autocomplete="off" required>
+            <button type="submit" class="send">Crea</button>
+          </div>
+        </form>
+
+        <div class="actions">
+          <button type="button" id="start" class="send hidden">Avvia sessione</button>
+          <button type="button" id="pair-close" class="send">Chiudi</button>
+        </div>
       </div>
     </div>
   </div>

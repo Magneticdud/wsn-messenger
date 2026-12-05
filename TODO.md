@@ -8,6 +8,9 @@ CopyaGo: per ognuna, registrare i payload con `wsn-record` e annotare l'esito.
 - [ ] Installare WAHA GOWS sul TrueNAS di sviluppo e collegare il numero di prova.
 - [ ] Prima build reale della GUI con `wails build` su una macchina con
       WebKitGTK (qui è stata compilata solo per Windows e mai avviata contro WAHA).
+- [ ] Provare contro WAHA vero il selettore di account e il collegamento:
+      `GET /api/sessions?all=true`, `POST /api/sessions`, 404 di `start` su una
+      sessione inesistente, `auth/request-code`, WebSocket con `session=*`.
 - [ ] Verificare contro WAHA vero ogni endpoint usato in `internal/waha`. Sono
       presi dalla documentazione e dall'OpenAPI 2026.10.1, non ancora provati:
       `chats/overview`, `messages`, `sendText`, `sendSeen`, `startTyping`/`stopTyping`,
@@ -28,7 +31,8 @@ CopyaGo: per ognuna, registrare i payload con `wsn-record` e annotare l'esito.
 - [ ] Contatto con **LID** invece del numero: come arriva, come si risale al numero.
 - [ ] Gruppi: come si riconoscono (`@g.us`, `participant`).
 - [ ] RAM e CPU del container a riposo e sotto carico.
-- [ ] **Core o Plus**: Core scarica gli allegati in arrivo?
+- [ ] Allegati in arrivo scaricabili con Core ≥ 2026.6.1 (che ora include le
+      funzioni di Plus): verificarlo davvero.
 - [ ] Script per ripulire i payload dai dati personali (numeri, nomi, testi, media
       in base64) e trasformarli in fixture.
 - [ ] Nota per `docs/architettura/05-decisioni.md` di CopyaGo.

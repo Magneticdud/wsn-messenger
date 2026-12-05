@@ -170,3 +170,36 @@ body {
 .window-body { padding: 14px; text-align: center; }
 .window-body img { width: 240px; height: 240px; image-rendering: pixelated; background: #fff; border: 1px solid #c9dff3; }
 .window-body .send { margin-top: 10px; padding: 6px 12px; }
+
+/* Selettore di account */
+.account { display: flex; align-items: center; gap: 6px; padding: 6px 8px 0; }
+.account label { color: var(--blue); font-weight: 600; }
+.account select {
+  flex: 1; min-width: 0; font: inherit; padding: 2px 4px;
+  border: 1px solid var(--line); border-radius: 4px; background: #fff;
+}
+
+.statusbar { cursor: pointer; }
+.statusbar:hover { color: var(--blue-dark); }
+
+/* Finestra di collegamento */
+.window-body p { margin: 0 0 10px; }
+.window-body .row { display: flex; gap: 6px; }
+.window-body .row input {
+  flex: 1; min-width: 0; font: inherit; padding: 4px 8px;
+  border: 1px solid var(--line); border-radius: 4px; background: #fff; user-select: text;
+}
+.window-body .row .send { margin-top: 0; }
+.tabs { display: flex; gap: 2px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+.tab {
+  flex: 1; font: inherit; padding: 4px 6px; color: #4b6680;
+  border: 1px solid var(--line); border-bottom: 0; border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #f4f9ff, #dcecfb);
+}
+.tab.active { color: var(--blue-dark); font-weight: 600; background: #fff; margin-bottom: -1px; padding-bottom: 5px; }
+.pair-code {
+  margin: 12px 0 6px; font: 700 26px/1.2 ui-monospace, "DejaVu Sans Mono", monospace;
+  letter-spacing: 3px; color: var(--blue-dark); user-select: text;
+}
+.actions { display: flex; gap: 6px; justify-content: center; }
+.actions .send { padding: 6px 12px; }

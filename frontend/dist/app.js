@@ -6,6 +6,12 @@ const api = window.go.main.App;
 const $ = (id) => document.getElementById(id);
 
 const state = {
+  session: "",      // account scelto (nome della sessione WAHA)
+  sessions: [],     // SessionInfo di tutti gli account del server
+  otherUnread: {},  // messaggi arrivati sugli altri account, per nome
+  pairView: "",     // vista aperta nella finestra di collegamento
+  pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
+  pairDismissed: false, // chiusa a mano: non riaprirla da sola
   chats: [],        // ChatSummary da WAHA
   current: null,    // chatId aperta
   seen: new Set(),  // id dei messaggi già mostrati (anti-doppioni)
@@ -70,8 +76,11 @@ function renderChats() {
 }
 
 async function loadChats() {
+  const session = state.session;
   try {
-    state.chats = (await api.Chats(100)) || [];
+    const chats = (await api.Chats(100)) || [];
+    if (session !== state.session) return; // nel frattempo si è cambiato account
+    state.chats = chats;
     renderChats();
   } catch (e) { fail("chat", e); }
 }
@@ -178,47 +187,201 @@ function stopTyping() {
   state.typingOn = false;
 }
 
-// ---------- sessione e abbinamento ----------
+// ---------- account ----------
 
-let qrTimer = null;
+const STATUS_ICON = { WORKING: "🟢", SCAN_QR_CODE: "🔗", STARTING: "⏳", STOPPED: "⚪", FAILED: "🔴" };
+const NEW_ACCOUNT = "\u0000new";
+
+// loadSessions aggiorna l'elenco degli account; false se WAHA non risponde.
+async function loadSessions() {
+  let ok = true;
+  try {
+    state.sessions = (await api.Sessions()) || [];
+  } catch (e) { fail("account", e); ok = false; }
+  renderAccounts();
+  return ok;
+}
+
+function renderAccounts() {
+  const sel = $("account");
+  sel.replaceChildren();
+  const list = [...state.sessions];
+  if (state.session && !list.some((s) => s.name === state.session)) {
+    list.push({ name: state.session, status: "" }); // configurato ma non ancora sul server
+  }
+  for (const s of list) {
+    const who = s.me && (s.me.pushName || "+" + phone(s.me.id));
+    const n = state.otherUnread[s.name];
+    const label = `${STATUS_ICON[s.status] || "❔"} ${s.name}` + (who ? ` — ${who}` : "") + (n ? ` (${n})` : "");
+    sel.append(new Option(label, s.name, false, s.name === state.session));
+  }
+  sel.append(new Option("➕ Nuovo account…", NEW_ACCOUNT));
+  sel.value = state.session;
+}
+
+// Svuota l'interfaccia della conversazione: serve quando si cambia account.
+function resetConvo() {
+  stopTyping();
+  Object.assign(state, { chats: [], current: null });
+  state.seen.clear();
+  state.unread.clear();
+  for (const el of ["convo-head", "log", "compose", "typing"]) $(el).classList.add("hidden");
+  $("empty").classList.remove("hidden");
+  $("log").replaceChildren();
+  $("me-name").textContent = "wsn messenger";
+  renderChats();
+}
+
+async function switchAccount(name) {
+  try { await api.SelectSession(name); } catch (e) { fail("account", e); renderAccounts(); return; }
+  state.session = name;
+  delete state.otherUnread[name];
+  state.pairDismissed = false;
+  state.pairMode = "qr";
+  $("code-out").classList.add("hidden");
+  resetConvo();
+  renderAccounts();
+  refreshSession();
+}
+
+// ---------- sessione e collegamento ----------
+
+let pairTimer = null;
 
 async function refreshSession() {
+  const session = state.session;
   let s;
-  try { s = await api.Status(); } catch (e) { fail("WAHA non raggiungibile", e); showPair("WAHA non raggiungibile: " + e); return; }
+  try {
+    s = await api.Status();
+  } catch (e) {
+    if (session !== state.session) return;
+    if (String(e).includes("HTTP 404")) {
+      setStatus(`L'account ${session} non esiste sul server`);
+      showPair("msg", { msg: `L'account «${session}» non esiste ancora sul server WAHA.`, start: "Crea e avvia" });
+    } else {
+      fail("WAHA non raggiungibile", e);
+      showPair("msg", { msg: "WAHA non raggiungibile: " + e });
+    }
+    return;
+  }
+  if (session !== state.session) return;
   if (s.me) $("me-name").textContent = s.me.pushName || "+" + phone(s.me.id);
-  setStatus(`Sessione ${s.name}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
+  setStatus(`${s.name}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
+  if (state.pairView === "new") return; // non portare via il modulo a chi sta scrivendo
   if (s.status === "WORKING") {
     hidePair();
     if (!state.chats.length) loadChats();
   } else if (s.status === "SCAN_QR_CODE") {
-    showPair(null);
+    showPair("link");
   } else if (s.status === "STOPPED" || s.status === "FAILED") {
-    showPair(`La sessione è ${s.status}.`, true);
+    showPair("msg", { msg: `L'account «${s.name}» è ${s.status === "FAILED" ? "in errore" : "fermo"}.`, start: "Avvia sessione" });
   } else {
-    showPair(`Sessione: ${s.status}...`);
+    showPair("msg", { msg: `Avvio di «${s.name}»: ${s.status}...` });
+    schedulePairRefresh(3000);
   }
 }
 
-async function showPair(msg, canStart) {
+// showPair apre la finestra in una delle viste: "msg" (testo e forse un
+// bottone di avvio), "link" (QR o codice) o "new" (nuovo account).
+// Le viste automatiche non si riaprono se l'utente l'ha chiusa.
+async function showPair(view, { msg = "", start = "", forced = false } = {}) {
+  if (!forced && (state.pairDismissed || state.pairView === "new")) return;
+  state.pairView = view;
   $("pair").classList.remove("hidden");
-  $("start").classList.toggle("hidden", !canStart);
-  $("qr").classList.toggle("hidden", !!msg);
-  if (msg) { $("pair-msg").textContent = msg; return; }
-  $("pair-msg").innerHTML = "Inquadra il codice con WhatsApp sul telefono:<br><small>Impostazioni → Dispositivi collegati → Collega un dispositivo</small>";
+  $("pair-title").textContent = view === "new" ? "Nuovo account" : `Accedi a wsn messenger — ${state.session}`;
+  $("pair-msg").textContent = msg;
+  $("pair-msg").classList.toggle("hidden", !msg);
+  $("pair-link").classList.toggle("hidden", view !== "link");
+  $("new-form").classList.toggle("hidden", view !== "new");
+  $("start").textContent = start;
+  $("start").classList.toggle("hidden", !start);
+  // Senza nessun account sul server non c'è niente dietro la finestra.
+  $("pair-close").classList.toggle("hidden", view === "new" && !state.sessions.length);
+  if (view === "new") { $("new-name").focus(); return; }
+  if (view === "link") {
+    setPairMode(state.pairMode);
+    // Il QR di WhatsApp scade dopo poco: si ricarica finché serve.
+    schedulePairRefresh(20000);
+  }
+}
+
+async function setPairMode(mode) {
+  state.pairMode = mode;
+  for (const t of document.querySelectorAll(".tab")) t.classList.toggle("active", t.dataset.mode === mode);
+  $("mode-qr").classList.toggle("hidden", mode !== "qr");
+  $("mode-code").classList.toggle("hidden", mode !== "code");
+  if (mode === "code") return;
   try { $("qr").src = await api.QR(); } catch (e) { fail("QR", e); }
-  // Il QR di WhatsApp scade dopo poco: lo ricarichiamo finché serve.
-  clearTimeout(qrTimer);
-  qrTimer = setTimeout(refreshSession, 20000);
+}
+
+function schedulePairRefresh(ms) {
+  clearTimeout(pairTimer);
+  pairTimer = setTimeout(refreshSession, ms);
 }
 
 function hidePair() {
-  clearTimeout(qrTimer);
+  clearTimeout(pairTimer);
+  state.pairView = "";
   $("pair").classList.add("hidden");
+}
+
+async function requestCode(ev) {
+  ev.preventDefault();
+  const btn = $("code-form").querySelector("button");
+  btn.disabled = true;
+  $("code-out").classList.remove("hidden");
+  $("pair-code").textContent = "...";
+  try {
+    $("pair-code").textContent = await api.RequestCode($("phone").value);
+  } catch (e) {
+    $("pair-code").textContent = "";
+    $("code-out").classList.add("hidden");
+    fail("codice", e);
+    $("pair-msg").textContent = "Codice non ottenuto: " + e;
+    $("pair-msg").classList.remove("hidden");
+  } finally { btn.disabled = false; }
+}
+
+async function createAccount(ev) {
+  ev.preventDefault();
+  const name = $("new-name").value.trim();
+  try {
+    await api.CreateSession(name);
+  } catch (e) {
+    $("pair-msg").textContent = "Account non creato: " + e;
+    $("pair-msg").classList.remove("hidden");
+    return;
+  }
+  $("new-name").value = "";
+  hidePair(); // switchAccount riapre la finestra sul collegamento
+  await loadSessions();
+  await switchAccount(name);
+}
+
+async function startSession() {
+  try {
+    await api.StartSession();
+  } catch (e) { fail("avvio", e); return; }
+  await loadSessions();
+  refreshSession();
 }
 
 // ---------- eventi WAHA ----------
 
-function onEvent(name, p) {
+function onEvent(name, session, p) {
+  if (name === "session.status") {
+    loadSessions();
+    if (session === state.session) refreshSession();
+    return;
+  }
+  if (session !== state.session) {
+    // Un altro account: solo il contatore nel selettore.
+    if (name === "message.any" && !p.fromMe) {
+      state.otherUnread[session] = (state.otherUnread[session] || 0) + 1;
+      renderAccounts();
+    }
+    return;
+  }
   switch (name) {
     case "message.any": {        // tutti i messaggi, anche i nostri da altri dispositivi
       bumpChat(p);
@@ -240,9 +403,6 @@ function onEvent(name, p) {
       $("typing").classList.toggle("hidden", !typing);
       break;
     }
-    case "session.status":
-      refreshSession();
-      break;
   }
 }
 
@@ -256,12 +416,57 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   $("search").addEventListener("input", renderChats);
   $("presence").addEventListener("change", (e) => api.SetPresence(e.target.value).catch((err) => fail("presenza", err)));
-  $("start").addEventListener("click", () => api.StartSession().then(refreshSession).catch((e) => fail("avvio", e)));
+  $("start").addEventListener("click", startSession);
+  $("pair-close").addEventListener("click", () => {
+    // Chiudere "nuovo account" torna all'account di prima, che può avere
+    // ancora bisogno del collegamento; le altre viste restano chiuse.
+    if (state.pairView === "new") { hidePair(); refreshSession(); return; }
+    state.pairDismissed = true;
+    hidePair();
+  });
+  $("statusbar").addEventListener("click", () => { state.pairDismissed = false; refreshSession(); });
+  $("code-form").addEventListener("submit", requestCode);
+  $("new-form").addEventListener("submit", createAccount);
+  for (const t of document.querySelectorAll(".tab")) {
+    t.addEventListener("click", () => {
+      setPairMode(t.dataset.mode);
+      if (t.dataset.mode === "code") $("phone").focus();
+    });
+  }
+  $("account").addEventListener("change", (e) => {
+    const v = e.target.value;
+    if (v === NEW_ACCOUNT) {
+      e.target.value = state.session;
+      showPair("new", { forced: true });
+    } else if (v !== state.session) {
+      switchAccount(v);
+    }
+  });
 
   window.runtime.EventsOn("waha:event", onEvent);
-  window.runtime.EventsOn("waha:ws", (s) => { if (s !== "connected") setStatus("Eventi: " + s); else refreshSession(); });
+  window.runtime.EventsOn("waha:ws", (s) => {
+    if (s !== "connected") { setStatus("Eventi: " + s); return; }
+    loadSessions();
+    refreshSession();
+  });
 
   const rec = await api.Recording();
   if (rec) console.info("registrazione eventi in", rec);
+
+  // Avvio: l'account del config se esiste, altrimenti il primo collegato;
+  // senza nessun account si propone di crearne uno.
+  state.session = await api.Session();
+  if (!(await loadSessions())) { refreshSession(); return; } // mostra l'errore e riprova al riconnettersi
+  if (!state.sessions.length) {
+    renderAccounts();
+    showPair("new", { forced: true, msg: "Sul server non c'è ancora nessun account." });
+    return;
+  }
+  if (!state.sessions.some((s) => s.name === state.session)) {
+    const pick = state.sessions.find((s) => s.status === "WORKING") || state.sessions[0];
+    await switchAccount(pick.name);
+    return;
+  }
+  renderAccounts();
   refreshSession();
 });
