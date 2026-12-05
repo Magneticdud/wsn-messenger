@@ -154,6 +154,11 @@ GOOS=windows go build .   # compila anche la GUI senza cgo né WebKitGTK
 python3 -m unittest discover -s scripts/tests -v
 ```
 
+La CI (`.github/workflows/ci.yml`, a ogni push su `main` e a ogni pull request)
+esegue `gofmt`, `go vet`, `go test` e i test Python, poi `wails build -s` su
+Linux, Windows e macOS. Su Linux usa Ubuntu 24.04 con `-tags webkit2_41`
+(WebKitGTK 4.1); in locale, se hai solo la 4.1, aggiungi lo stesso tag.
+
 ## Licenza
 
 [GPL-3.0-or-later](LICENSE). wsn non è affiliato a WhatsApp, Meta, Microsoft o
