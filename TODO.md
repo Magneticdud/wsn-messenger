@@ -5,9 +5,9 @@ CopyaGo: per ognuna, registrare i payload con `wsn-record` e annotare l'esito.
 
 ## Prima di tutto
 
-- [ ] Installare WAHA GOWS sul TrueNAS di sviluppo e collegare il numero di prova.
-- [ ] Prima build reale della GUI con `wails build` su una macchina con
-      WebKitGTK (qui è stata compilata solo per Windows e mai avviata contro WAHA).
+- [x] Installare WAHA GOWS sul TrueNAS di sviluppo e collegare il numero di prova.
+- [x] Prima build reale della GUI con `wails build -tags webkit2_41` su una
+      macchina con WebKitGTK 4.1, avviata contro WAHA.
 - [ ] Provare contro WAHA vero il selettore di account e il collegamento:
       `GET /api/sessions?all=true`, `POST /api/sessions`, 404 di `start` su una
       sessione inesistente, `auth/request-code`, WebSocket con `session=*`.
