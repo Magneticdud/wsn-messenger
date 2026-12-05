@@ -12,6 +12,7 @@ const state = {
   pairView: "",     // vista aperta nella finestra di collegamento
   pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
   pairDismissed: false, // chiusa a mano: non riaprirla da sola
+  ready: false,     // account iniziale già scelto (serve WAHA raggiungibile)
   chats: [],        // ChatSummary da WAHA
   current: null,    // chatId aperta
   seen: new Set(),  // id dei messaggi già mostrati (anti-doppioni)
@@ -78,7 +79,7 @@ function renderChats() {
 async function loadChats() {
   const session = state.session;
   try {
-    const chats = (await api.Chats(100)) || [];
+    const chats = (await api.Chats(session, 100)) || [];
     if (session !== state.session) return; // nel frattempo si è cambiato account
     state.chats = chats;
     renderChats();
@@ -146,12 +147,13 @@ async function openChat(id) {
   $("log").replaceChildren();
   renderChats();
   $("text").focus();
+  const session = state.session;
   try {
-    const msgs = (await api.Messages(id, 50)) || [];
-    if (state.current !== id) return;
+    const msgs = (await api.Messages(session, id, 50)) || [];
+    if (state.current !== id || state.session !== session) return;
     for (const m of msgs) appendMsg(m);
     $("log").scrollTop = $("log").scrollHeight;
-    api.MarkSeen(id).catch((e) => console.warn("sendSeen", e));
+    api.MarkSeen(session, id).catch((e) => console.warn("sendSeen", e));
   } catch (e) { fail("messaggi", e); }
 }
 
@@ -162,9 +164,10 @@ async function send(ev) {
   if (!text || !state.current) return;
   ta.value = "";
   stopTyping();
+  const session = state.session, chat = state.current;
   try {
-    const m = await api.SendText(state.current, text);
-    if (m && m.id) { appendMsg(m); bumpChat(m); }
+    const m = await api.SendText(session, chat, text);
+    if (m && m.id && state.session === session && state.current === chat) { appendMsg(m); bumpChat(m); }
   } catch (e) {
     ta.value = text;
     fail("invio", e);
@@ -176,14 +179,14 @@ function onKey() {
   if (!state.current) return;
   if (!state.typingOn) {
     state.typingOn = true;
-    api.Typing(state.current, true).catch(() => {});
+    api.Typing(state.session, state.current, true).catch(() => {});
   }
   clearTimeout(state.typingTimer);
   state.typingTimer = setTimeout(stopTyping, 4000);
 }
 function stopTyping() {
   clearTimeout(state.typingTimer);
-  if (state.typingOn && state.current) api.Typing(state.current, false).catch(() => {});
+  if (state.typingOn && state.current) api.Typing(state.session, state.current, false).catch(() => {});
   state.typingOn = false;
 }
 
@@ -232,13 +235,13 @@ function resetConvo() {
   renderChats();
 }
 
-async function switchAccount(name) {
-  try { await api.SelectSession(name); } catch (e) { fail("account", e); renderAccounts(); return; }
+function switchAccount(name) {
+  stopTyping(); // finché state.session è ancora il vecchio account
   state.session = name;
   delete state.otherUnread[name];
   state.pairDismissed = false;
   state.pairMode = "qr";
-  $("code-out").classList.add("hidden");
+  clearPairOutput();
   resetConvo();
   renderAccounts();
   refreshSession();
@@ -252,7 +255,7 @@ async function refreshSession() {
   const session = state.session;
   let s;
   try {
-    s = await api.Status();
+    s = await api.Status(session);
   } catch (e) {
     if (session !== state.session) return;
     if (String(e).includes("HTTP 404")) {
@@ -269,6 +272,7 @@ async function refreshSession() {
   setStatus(`${s.name}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
   if (state.pairView === "new") return; // non portare via il modulo a chi sta scrivendo
   if (s.status === "WORKING") {
+    state.pairDismissed = false; // se si scollega, la finestra deve tornare
     hidePair();
     if (!state.chats.length) loadChats();
   } else if (s.status === "SCAN_QR_CODE") {
@@ -311,7 +315,23 @@ async function setPairMode(mode) {
   $("mode-qr").classList.toggle("hidden", mode !== "qr");
   $("mode-code").classList.toggle("hidden", mode !== "code");
   if (mode === "code") return;
-  try { $("qr").src = await api.QR(); } catch (e) { fail("QR", e); }
+  const session = state.session;
+  try {
+    const src = await api.QR(session);
+    if (session === state.session) $("qr").src = src;
+  } catch (e) {
+    if (session !== state.session) return;
+    $("qr").removeAttribute("src"); // mai lasciare in vista un QR scaduto
+    fail("QR", e);
+  }
+}
+
+// Toglie QR, codice e numero dell'account precedente.
+function clearPairOutput() {
+  $("qr").removeAttribute("src");
+  $("pair-code").textContent = "";
+  $("code-out").classList.add("hidden");
+  $("phone").value = "";
 }
 
 function schedulePairRefresh(ms) {
@@ -323,17 +343,21 @@ function hidePair() {
   clearTimeout(pairTimer);
   state.pairView = "";
   $("pair").classList.add("hidden");
+  clearPairOutput();
 }
 
 async function requestCode(ev) {
   ev.preventDefault();
   const btn = $("code-form").querySelector("button");
+  const session = state.session;
   btn.disabled = true;
   $("code-out").classList.remove("hidden");
   $("pair-code").textContent = "...";
   try {
-    $("pair-code").textContent = await api.RequestCode($("phone").value);
+    const code = await api.RequestCode(session, $("phone").value);
+    if (session === state.session) $("pair-code").textContent = code;
   } catch (e) {
+    if (session !== state.session) return;
     $("pair-code").textContent = "";
     $("code-out").classList.add("hidden");
     fail("codice", e);
@@ -355,12 +379,12 @@ async function createAccount(ev) {
   $("new-name").value = "";
   hidePair(); // switchAccount riapre la finestra sul collegamento
   await loadSessions();
-  await switchAccount(name);
+  switchAccount(name);
 }
 
 async function startSession() {
   try {
-    await api.StartSession();
+    await api.StartSession(state.session);
   } catch (e) { fail("avvio", e); return; }
   await loadSessions();
   refreshSession();
@@ -387,7 +411,7 @@ function onEvent(name, session, p) {
       bumpChat(p);
       if (chatOf(p) === state.current) {
         appendMsg(p);
-        if (!p.fromMe) api.MarkSeen(state.current).catch(() => {});
+        if (!p.fromMe) api.MarkSeen(session, state.current).catch(() => {});
       }
       break;
     }
@@ -415,7 +439,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("compose").requestSubmit(); }
   });
   $("search").addEventListener("input", renderChats);
-  $("presence").addEventListener("change", (e) => api.SetPresence(e.target.value).catch((err) => fail("presenza", err)));
+  $("presence").addEventListener("change", (e) => api.SetPresence(state.session, e.target.value).catch((err) => fail("presenza", err)));
   $("start").addEventListener("click", startSession);
   $("pair-close").addEventListener("click", () => {
     // Chiudere "nuovo account" torna all'account di prima, che può avere
@@ -446,6 +470,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   window.runtime.EventsOn("waha:event", onEvent);
   window.runtime.EventsOn("waha:ws", (s) => {
     if (s !== "connected") { setStatus("Eventi: " + s); return; }
+    if (!state.ready) { initAccount(); return; } // WAHA era giù all'avvio
     loadSessions();
     refreshSession();
   });
@@ -453,10 +478,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   const rec = await api.Recording();
   if (rec) console.info("registrazione eventi in", rec);
 
-  // Avvio: l'account del config se esiste, altrimenti il primo collegato;
-  // senza nessun account si propone di crearne uno.
-  state.session = await api.Session();
-  if (!(await loadSessions())) { refreshSession(); return; } // mostra l'errore e riprova al riconnettersi
+  state.session = await api.DefaultSession();
+  initAccount();
+});
+
+// initAccount sceglie l'account iniziale: quello del config se esiste,
+// altrimenti il primo collegato; senza nessun account propone di crearne uno.
+// Se WAHA non risponde, ci riprova quando il WebSocket si collega.
+async function initAccount() {
+  if (!(await loadSessions())) { refreshSession(); return; } // mostra l'errore
+  state.ready = true;
   if (!state.sessions.length) {
     renderAccounts();
     showPair("new", { forced: true, msg: "Sul server non c'è ancora nessun account." });
@@ -464,9 +495,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   }
   if (!state.sessions.some((s) => s.name === state.session)) {
     const pick = state.sessions.find((s) => s.status === "WORKING") || state.sessions[0];
-    await switchAccount(pick.name);
+    switchAccount(pick.name);
     return;
   }
   renderAccounts();
   refreshSession();
-});
+}
