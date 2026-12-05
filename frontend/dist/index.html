@@ -22,7 +22,7 @@
       </header>
       <div class="account">
         <label for="account">Account</label>
-        <select id="account" title="Numero di telefono (sessione WAHA)"></select>
+        <select id="account" title="Numero di telefono (sessione WAHA), raggruppati per server"></select>
       </div>
       <div class="search"><input id="search" type="search" placeholder="Cerca un contatto..."></div>
       <div class="group-title">▾ Conversazioni <span id="chat-count"></span></div>
@@ -91,6 +91,10 @@
 
         <form id="new-form" class="hidden">
           <p>Un account è una sessione WAHA: uno per ogni numero di telefono.</p>
+          <div class="row hidden" id="new-profile-row">
+            <label for="new-profile">Server</label>
+            <select id="new-profile" title="Profilo: server WAHA con la sua chiave"></select>
+          </div>
           <div class="row">
             <input id="new-name" placeholder="nome, es. negozio" pattern="[A-Za-z0-9_\-]{1,54}"
               title="Lettere senza accenti, cifre, - e _" autocomplete="off" required>

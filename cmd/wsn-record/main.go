@@ -27,16 +27,23 @@ func main() {
 		os.Exit(1)
 	}
 	dir := flag.String("dir", firstNonEmpty(cfg.RecordDir, "payloads"), "cartella dove salvare gli eventi")
-	session := flag.String("session", cfg.Session, "sessione WAHA (* per tutte)")
+	defProfile, defSession := cfg.SplitAccount(cfg.Session)
+	profile := flag.String("profile", defProfile, "profilo del config (server WAHA) da registrare")
+	session := flag.String("session", defSession, "sessione WAHA (* per tutte)")
 	events := flag.String("events", "*,engine.event", "eventi separati da virgola (* non include engine.event)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	c := waha.New(cfg.BaseURL, cfg.APIKey, *session)
+	p := cfg.Profile(*profile)
+	if p == nil {
+		fmt.Fprintf(os.Stderr, "profilo %q non trovato nel config\n", *profile)
+		os.Exit(2)
+	}
+	c := waha.New(p.BaseURL, p.APIKey, *session)
 	rec := &recorder.Recorder{Dir: *dir}
-	slog.Info("in ascolto", "waha", cfg.BaseURL, "session", *session, "dir", *dir)
+	slog.Info("in ascolto", "profile", p.Name, "waha", p.BaseURL, "session", *session, "dir", *dir)
 
 	err = c.Listen(ctx, func(ev waha.Event) {
 		path, err := rec.Save(ev)
