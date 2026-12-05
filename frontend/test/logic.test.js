@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isGroup, chatOf, claimMessage, bumpChatList, displayId } = require("../dist/logic.js");
+const { isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = require("../dist/logic.js");
 
 const inMsg = (id, from, extra = {}) => ({ id, from, to: "me@c.us", fromMe: false, timestamp: 1, ...extra });
 const outMsg = (id, to, extra = {}) => ({ id, from: "me@c.us", to, fromMe: true, timestamp: 1, ...extra });
@@ -118,4 +118,14 @@ test("displayId: solo i JID di utente diventano numeri con il +", () => {
   assert.notEqual(displayId("80123456781111@lid"), displayId("80123456782222@lid"));
   assert.equal(displayId("120363000000000000@g.us"), "Gruppo");
   assert.equal(displayId("120363000000000000@newsletter"), "Canale");
+});
+
+test("splitAccount separa profilo e sessione al primo /", () => {
+  assert.deepEqual(splitAccount("casa/default"), { profile: "casa", session: "default" });
+  assert.deepEqual(splitAccount("default"), { profile: "", session: "default" });
+});
+
+test("accountLabel mostra il profilo solo se ce n'è più d'uno", () => {
+  assert.equal(accountLabel("waha/negozio", 1), "negozio");
+  assert.equal(accountLabel("lavoro/negozio", 2), "lavoro › negozio");
 });

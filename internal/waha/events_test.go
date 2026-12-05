@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -56,5 +57,46 @@ func TestListenDeliversRawEvent(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("nessun evento ricevuto")
+	}
+}
+
+// Gli errori di net/http contengono l'URL intero: la chiave, che sul
+// WebSocket viaggia in query, non deve arrivare a log e barra di stato.
+func TestListenRedactsKeyInErrors(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	base := srv.URL
+	srv.Close() // porta chiusa: il dial fallisce con l'URL nell'errore
+
+	const key = "s3gr3ta+/ &x"
+	c := New(base, key, "*")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	states := make(chan string, 4)
+	go c.Listen(ctx, func(Event) {}, func(s string) {
+		if strings.HasPrefix(s, "disconnected") {
+			select {
+			case states <- s:
+			default:
+			}
+		}
+	})
+	select {
+	case s := <-states:
+		if !strings.Contains(s, "***") {
+			t.Fatalf("l'URL dovrebbe esserci, con la chiave mascherata: %s", s)
+		}
+		for _, leak := range []string{key, "s3gr3ta", url.QueryEscape(key)} {
+			if strings.Contains(s, leak) {
+				t.Fatalf("chiave nel messaggio di stato: %s", s)
+			}
+		}
+	case <-ctx.Done():
+		t.Fatal("nessuno stato di disconnessione")
+	}
+}
+
+func TestRedactWithoutKey(t *testing.T) {
+	if got := New("http://x", "", "s").Redact("niente da togliere"); got != "niente da togliere" {
+		t.Fatal(got)
 	}
 }

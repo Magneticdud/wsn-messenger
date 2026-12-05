@@ -57,5 +57,18 @@
     }
   }
 
-  return { isGroup, chatOf, claimMessage, bumpChatList, displayId };
+  // Un account è "profilo/sessione": profilo = server WAHA con la sua chiave.
+  // I nomi non contengono "/", quindi basta il primo.
+  function splitAccount(id) {
+    const i = id.indexOf("/");
+    return i < 0 ? { profile: "", session: id } : { profile: id.slice(0, i), session: id.slice(i + 1) };
+  }
+
+  // accountLabel: con un solo profilo il nome del profilo è rumore e si toglie.
+  function accountLabel(id, profileCount) {
+    const { profile, session } = splitAccount(id);
+    return profileCount > 1 && profile ? `${profile} › ${session}` : session;
+  }
+
+  return { isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel };
 });
