@@ -1,0 +1,112 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { isGroup, chatOf, claimMessage, bumpChatList } = require("../dist/logic.js");
+
+const inMsg = (id, from, extra = {}) => ({ id, from, to: "me@c.us", fromMe: false, timestamp: 1, ...extra });
+const outMsg = (id, to, extra = {}) => ({ id, from: "me@c.us", to, fromMe: true, timestamp: 1, ...extra });
+
+test("chatOf: messaggio in arrivo -> mittente, nostro -> destinatario", () => {
+  assert.equal(chatOf(inMsg("a", "39@c.us")), "39@c.us");
+  assert.equal(chatOf(outMsg("b", "40@c.us")), "40@c.us");
+  assert.equal(chatOf(inMsg("c", "grp@g.us", { participant: "39@c.us" })), "grp@g.us");
+});
+
+test("isGroup riconosce solo @g.us", () => {
+  assert.equal(isGroup("1@g.us"), true);
+  assert.equal(isGroup("1@c.us"), false);
+});
+
+test("claimMessage: lo stesso id arrivato due volte si mostra una sola", () => {
+  const seen = new Set();
+  assert.equal(claimMessage(seen, inMsg("m1", "39@c.us")), true);
+  assert.equal(claimMessage(seen, inMsg("m1", "39@c.us")), false);
+  assert.equal(seen.size, 1);
+});
+
+test("claimMessage: id diversi con stesso testo e timestamp non sono doppioni", () => {
+  const seen = new Set();
+  assert.equal(claimMessage(seen, inMsg("m1", "39@c.us", { body: "ciao", timestamp: 5 })), true);
+  assert.equal(claimMessage(seen, inMsg("m2", "39@c.us", { body: "ciao", timestamp: 5 })), true);
+});
+
+test("claimMessage: senza id si mostra sempre e non si ricorda nulla", () => {
+  const seen = new Set();
+  assert.equal(claimMessage(seen, { body: "x" }), true);
+  assert.equal(claimMessage(seen, { body: "x" }), true);
+  assert.equal(claimMessage(seen, { id: "", body: "x" }), true);
+  assert.equal(seen.size, 0);
+});
+
+test("claimMessage: storico + evento live dello stesso messaggio (invio e message.any)", () => {
+  const seen = new Set();
+  const history = [inMsg("a", "39@c.us"), outMsg("b", "39@c.us")];
+  const shown = history.filter((m) => claimMessage(seen, m));
+  assert.equal(shown.length, 2);
+  // L'evento live ripete "b" (eco dell'invio): ignorato; "c" è nuovo.
+  assert.equal(claimMessage(seen, outMsg("b", "39@c.us")), false);
+  assert.equal(claimMessage(seen, inMsg("c", "39@c.us")), true);
+});
+
+test("claimMessage: dopo seen.clear() (cambio chat) lo stesso id si rivede", () => {
+  const seen = new Set();
+  claimMessage(seen, inMsg("m1", "39@c.us"));
+  seen.clear();
+  assert.equal(claimMessage(seen, inMsg("m1", "39@c.us")), true);
+});
+
+test("claimMessage: l'ordine di arrivo è conservato, anche fuori ordine di timestamp", () => {
+  const seen = new Set();
+  const arrivals = [inMsg("a", "39@c.us", { timestamp: 30 }), inMsg("b", "39@c.us", { timestamp: 10 }),
+    inMsg("a", "39@c.us", { timestamp: 30 }), inMsg("c", "39@c.us", { timestamp: 10 })];
+  const shown = arrivals.filter((m) => claimMessage(seen, m)).map((m) => m.id);
+  assert.deepEqual(shown, ["a", "b", "c"]); // nessun riordino per timestamp
+});
+
+test("bumpChatList: la chat del messaggio sale in cima, le altre restano in ordine", () => {
+  const chats = [{ id: "1@c.us" }, { id: "2@c.us" }, { id: "3@c.us" }];
+  const m = inMsg("m", "3@c.us");
+  const r = bumpChatList(chats, m, null);
+  assert.deepEqual(r.chats.map((c) => c.id), ["3@c.us", "1@c.us", "2@c.us"]);
+  assert.equal(r.chats[0].lastMessage, m);
+  assert.equal(r.chats.length, 3);
+  assert.equal(r.chatId, "3@c.us");
+});
+
+test("bumpChatList: chat già in cima resta unica", () => {
+  const r = bumpChatList([{ id: "1@c.us" }, { id: "2@c.us" }], inMsg("m", "1@c.us"), null);
+  assert.deepEqual(r.chats.map((c) => c.id), ["1@c.us", "2@c.us"]);
+});
+
+test("bumpChatList: chat sconosciuta viene creata in cima", () => {
+  const r = bumpChatList([{ id: "1@c.us" }], inMsg("m", "9@c.us"), null);
+  assert.deepEqual(r.chats.map((c) => c.id), ["9@c.us", "1@c.us"]);
+  assert.equal(r.chats[0].name, "");
+  assert.equal(r.chats[0].picture, "");
+});
+
+test("bumpChatList: lista vuota", () => {
+  const r = bumpChatList([], inMsg("m", "9@c.us"), null);
+  assert.equal(r.chats.length, 1);
+});
+
+test("bumpChatList: non letta solo se non nostra e chat non aperta", () => {
+  const chats = [{ id: "1@c.us" }];
+  assert.equal(bumpChatList(chats, inMsg("a", "1@c.us"), "2@c.us").unread, true);
+  assert.equal(bumpChatList(chats, inMsg("a", "1@c.us"), "1@c.us").unread, false);
+  assert.equal(bumpChatList(chats, outMsg("a", "1@c.us"), "2@c.us").unread, false);
+});
+
+test("bumpChatList: messaggio di gruppo usa l'id del gruppo", () => {
+  const r = bumpChatList([{ id: "1@c.us" }], inMsg("g", "grp@g.us", { participant: "5@c.us" }), "1@c.us");
+  assert.equal(r.chatId, "grp@g.us");
+  assert.equal(r.unread, true);
+});
+
+test("bumpChatList: due messaggi di fila, vince l'ultimo come anteprima", () => {
+  const m1 = inMsg("1", "1@c.us"), m2 = inMsg("2", "2@c.us"), m3 = inMsg("3", "1@c.us");
+  let chats = [];
+  for (const m of [m1, m2, m3]) chats = bumpChatList(chats, m, null).chats;
+  assert.deepEqual(chats.map((c) => c.id), ["1@c.us", "2@c.us"]);
+  assert.equal(chats[0].lastMessage, m3);
+});
