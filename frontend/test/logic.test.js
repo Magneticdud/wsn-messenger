@@ -114,7 +114,8 @@ test("bumpChatList: due messaggi di fila, vince l'ultimo come anteprima", () => 
 test("displayId: solo i JID di utente diventano numeri con il +", () => {
   assert.equal(displayId("393331234567@c.us"), "+393331234567");
   assert.equal(displayId("393331234567:12@s.whatsapp.net"), "+393331234567");
-  assert.equal(displayId("80123456789012@lid"), "Contatto WhatsApp");
+  assert.equal(displayId("80123456789012@lid"), "Contatto WhatsApp …9012");
+  assert.notEqual(displayId("80123456781111@lid"), displayId("80123456782222@lid"));
   assert.equal(displayId("120363000000000000@g.us"), "Gruppo");
   assert.equal(displayId("120363000000000000@newsletter"), "Canale");
 });

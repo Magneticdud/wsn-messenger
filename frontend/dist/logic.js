@@ -50,8 +50,8 @@
         return "Gruppo";
       case "newsletter":
         return "Canale";
-      case "lid":
-        return "Contatto WhatsApp";
+      case "lid": // senza numero: le ultime cifre bastano a distinguerli
+        return "Contatto WhatsApp …" + user.slice(-4);
       default:
         return user;
     }

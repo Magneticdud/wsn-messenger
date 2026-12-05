@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 // I LID (…@lid) sono identificativi anonimi che WhatsApp usa al posto del
@@ -37,43 +38,70 @@ func (c *Client) PhoneForLID(ctx context.Context, lid string) (string, error) {
 
 // LIDResolver traduce i LID in numeri e ricorda le risposte, per sessione:
 // la corrispondenza non cambia, e senza cache ogni messaggio costerebbe una
-// chiamata a WAHA.
+// chiamata a WAHA. Ricorda per poco anche i fallimenti (LID sconosciuto,
+// WAHA giù): gli eventi passano da qui uno alla volta, e una richiesta
+// ripetuta per ogni messaggio dello stesso LID li rallenterebbe tutti.
 type LIDResolver struct {
 	mu    sync.Mutex
-	known map[string]string // "sessione\x00lid" → numero
+	known map[string]lidEntry // "sessione\x00lid"
 }
 
-// Resolve restituisce il numero per lid, oppure lid stesso se non si sa
-// (WAHA non lo conosce o non risponde: allora si riprova la volta dopo).
+type lidEntry struct {
+	pn    string    // "" = non risolto
+	until time.Time // solo per i fallimenti: dopo si riprova
+}
+
+const (
+	lidLookupTimeout = 2 * time.Second
+	lidRetryAfter    = time.Minute
+)
+
+// Resolve restituisce il numero per lid, oppure lid stesso se non si sa.
 func (r *LIDResolver) Resolve(ctx context.Context, c *Client, lid string) string {
 	key := c.Session + "\x00" + lid
 	r.mu.Lock()
-	pn, ok := r.known[key]
+	e, ok := r.known[key]
 	r.mu.Unlock()
-	if ok {
-		return pn
+	if ok && (e.pn != "" || time.Now().Before(e.until)) {
+		if e.pn == "" {
+			return lid
+		}
+		return e.pn
 	}
-	pn, err := c.PhoneForLID(ctx, lid)
+	lctx, cancel := context.WithTimeout(ctx, lidLookupTimeout)
+	pn, err := c.PhoneForLID(lctx, lid)
+	cancel()
+	e = lidEntry{pn: pn}
 	if err != nil || pn == "" {
-		return lid
+		e = lidEntry{until: time.Now().Add(lidRetryAfter)}
 	}
 	r.mu.Lock()
 	if r.known == nil {
-		r.known = map[string]string{}
+		r.known = map[string]lidEntry{}
 	}
-	r.known[key] = pn
+	r.known[key] = e
 	r.mu.Unlock()
-	return pn
+	if e.pn == "" {
+		return lid
+	}
+	return e.pn
 }
 
 // PhoneMessages sostituisce i LID di mittente, destinatario e partecipante
-// con i numeri, quando sono noti.
+// con i numeri, quando sono noti. Ogni LID diverso costa al più una richiesta.
 func (r *LIDResolver) PhoneMessages(ctx context.Context, c *Client, msgs []Message) {
+	done := map[string]string{}
 	for i := range msgs {
 		for _, p := range []*string{&msgs[i].From, &msgs[i].To, &msgs[i].Participant} {
-			if IsLID(*p) {
-				*p = r.Resolve(ctx, c, *p)
+			if !IsLID(*p) {
+				continue
 			}
+			pn, ok := done[*p]
+			if !ok {
+				pn = r.Resolve(ctx, c, *p)
+				done[*p] = pn
+			}
+			*p = pn
 		}
 	}
 }
@@ -83,7 +111,7 @@ func (r *LIDResolver) PhoneMessages(ctx context.Context, c *Client, msgs []Messa
 // participant e, per presence.update, id e presences[].participant (negli
 // altri eventi id è l'id del messaggio e non va cambiato).
 func (r *LIDResolver) PhonePayload(ctx context.Context, c *Client, event string, payload json.RawMessage) json.RawMessage {
-	if !strings.Contains(string(payload), "@lid") {
+	if !bytes.Contains(payload, []byte("@lid")) {
 		return payload
 	}
 	var m map[string]any

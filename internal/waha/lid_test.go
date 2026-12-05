@@ -35,9 +35,14 @@ func TestResolveCachesKnownLIDs(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("want 1 call, got %d", calls.Load())
 	}
-	// Sconosciuto: resta il LID, e non si mette in cache.
-	if got := r.Resolve(context.Background(), c, "999@lid"); got != "999@lid" {
-		t.Fatalf("got %q", got)
+	// Sconosciuto: resta il LID, e per un po' non si richiede.
+	for range 3 {
+		if got := r.Resolve(context.Background(), c, "999@lid"); got != "999@lid" {
+			t.Fatalf("got %q", got)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("unknown LID should be asked once, got %d calls in total", calls.Load())
 	}
 }
 
@@ -51,6 +56,9 @@ func TestPhoneMessages(t *testing.T) {
 		{From: "grp@g.us", Participant: "801@lid"},
 	}
 	r.PhoneMessages(context.Background(), c, msgs)
+	if calls.Load() != 1 {
+		t.Fatalf("one distinct LID should cost one call, got %d", calls.Load())
+	}
 	if msgs[0].From != "393331234567@c.us" || msgs[1].To != "393331234567@c.us" || msgs[2].Participant != "393331234567@c.us" {
 		t.Fatalf("got %+v", msgs)
 	}
