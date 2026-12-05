@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isGroup, chatOf, claimMessage, bumpChatList } = require("../dist/logic.js");
+const { isGroup, chatOf, claimMessage, bumpChatList, displayId } = require("../dist/logic.js");
 
 const inMsg = (id, from, extra = {}) => ({ id, from, to: "me@c.us", fromMe: false, timestamp: 1, ...extra });
 const outMsg = (id, to, extra = {}) => ({ id, from: "me@c.us", to, fromMe: true, timestamp: 1, ...extra });
@@ -109,4 +109,13 @@ test("bumpChatList: due messaggi di fila, vince l'ultimo come anteprima", () => 
   for (const m of [m1, m2, m3]) chats = bumpChatList(chats, m, null).chats;
   assert.deepEqual(chats.map((c) => c.id), ["1@c.us", "2@c.us"]);
   assert.equal(chats[0].lastMessage, m3);
+});
+
+test("displayId: solo i JID di utente diventano numeri con il +", () => {
+  assert.equal(displayId("393331234567@c.us"), "+393331234567");
+  assert.equal(displayId("393331234567:12@s.whatsapp.net"), "+393331234567");
+  assert.equal(displayId("80123456789012@lid"), "Contatto WhatsApp …9012");
+  assert.notEqual(displayId("80123456781111@lid"), displayId("80123456782222@lid"));
+  assert.equal(displayId("120363000000000000@g.us"), "Gruppo");
+  assert.equal(displayId("120363000000000000@newsletter"), "Canale");
 });
