@@ -24,12 +24,11 @@ const state = {
 // ---------- utilità ----------
 
 // isGroup, chatOf, claimMessage, bumpChatList: logica pura in logic.js (testata con node --test).
-const { isGroup, chatOf, claimMessage, bumpChatList } = window.WsnLogic;
-const phone = (id) => id.replace(/@.*/, "");
+const { isGroup, chatOf, claimMessage, bumpChatList, displayId } = window.WsnLogic;
 
 function nameOf(chatId) {
   const c = state.chats.find((c) => c.id === chatId);
-  return (c && c.name) || "+" + phone(chatId);
+  return (c && c.name) || displayId(chatId);
 }
 
 function fmtTime(sec) {
@@ -64,7 +63,7 @@ function renderChats() {
     who.className = "who";
     const name = document.createElement("div");
     name.className = "name";
-    name.textContent = c.name || "+" + phone(c.id);
+    name.textContent = c.name || displayId(c.id);
     const last = document.createElement("div");
     last.className = "last";
     last.textContent = preview(c.lastMessage);
@@ -105,7 +104,7 @@ function appendMsg(m) {
   const hdr = document.createElement("div");
   hdr.className = "hdr";
   const who = document.createElement("b");
-  who.textContent = m.fromMe ? "Tu" : (isGroup(state.current) && m.participant ? "+" + phone(m.participant) : nameOf(state.current));
+  who.textContent = m.fromMe ? "Tu" : (isGroup(state.current) && m.participant ? displayId(m.participant) : nameOf(state.current));
   hdr.append(who, " dice (" + fmtTime(m.timestamp) + "):");
   if (m.fromMe && m.ackName) {
     const ack = document.createElement("span");
@@ -137,7 +136,7 @@ async function openChat(id) {
   $("empty").classList.add("hidden");
   $("typing").classList.add("hidden");
   $("peer-name").textContent = nameOf(id);
-  $("peer-sub").textContent = isGroup(id) ? "Gruppo" : "+" + phone(id);
+  $("peer-sub").textContent = displayId(id);
   $("peer-pic").src = c.picture || "";
   $("peer-pic").classList.toggle("hidden", !c.picture);
   $("log").replaceChildren();
@@ -209,7 +208,7 @@ function renderAccounts() {
     list.push({ name: state.session, status: "" }); // configurato ma non ancora sul server
   }
   for (const s of list) {
-    const who = s.me && (s.me.pushName || "+" + phone(s.me.id));
+    const who = s.me && (s.me.pushName || displayId(s.me.id));
     const n = state.otherUnread[s.name];
     const label = `${STATUS_ICON[s.status] || "❔"} ${s.name}` + (who ? ` — ${who}` : "") + (n ? ` (${n})` : "");
     sel.append(new Option(label, s.name, false, s.name === state.session));
@@ -265,7 +264,7 @@ async function refreshSession() {
     return;
   }
   if (session !== state.session) return;
-  if (s.me) $("me-name").textContent = s.me.pushName || "+" + phone(s.me.id);
+  if (s.me) $("me-name").textContent = s.me.pushName || displayId(s.me.id);
   setStatus(`${s.name}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
   if (state.pairView === "new") return; // non portare via il modulo a chi sta scrivendo
   if (s.status === "WORKING") {

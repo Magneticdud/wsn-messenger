@@ -24,6 +24,7 @@ type App struct {
 	cfg  config.Config
 	base *waha.Client // server e chiave; la sessione la mette on()
 	rec  *recorder.Recorder
+	lids waha.LIDResolver // LID → numero, per non mostrare i LID come telefoni
 }
 
 func NewApp(cfg config.Config) *App {
@@ -46,7 +47,15 @@ func (a *App) startup(ctx context.Context) {
 					slog.Error("record", "err", err)
 				}
 			}
-			runtime.EventsEmit(ctx, "waha:event", ev.Event, ev.Session, ev.Payload)
+			// Il registratore ha già salvato l'evento originale; al frontend
+			// arriva con i LID tradotti in numeri, come le chat in lista.
+			payload := ev.Payload
+			if waha.ValidSessionName(ev.Session) {
+				lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				payload = a.lids.PhonePayload(lctx, a.base.WithSession(ev.Session), ev.Event, payload)
+				cancel()
+			}
+			runtime.EventsEmit(ctx, "waha:event", ev.Event, ev.Session, payload)
 		}, func(state string) {
 			runtime.EventsEmit(ctx, "waha:ws", state)
 		})
@@ -184,6 +193,7 @@ func (a *App) Messages(session, chatID string, limit int) ([]waha.Message, error
 	if err != nil {
 		return nil, err
 	}
+	a.lids.PhoneMessages(ctx, c, msgs)
 	// WAHA li dà dal più recente; la conversazione si legge dall'alto in basso.
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 		msgs[i], msgs[j] = msgs[j], msgs[i]

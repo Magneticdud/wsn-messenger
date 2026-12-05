@@ -36,5 +36,26 @@
     };
   }
 
-  return { isGroup, chatOf, claimMessage, bumpChatList };
+  // displayId: come mostrare un JID quando non c'è un nome. Solo i JID di
+  // utente sono numeri di telefono: un LID (…@lid) è un identificativo anonimo
+  // e mostrarlo con il "+" lo farebbe sembrare un numero di un altro paese.
+  function displayId(id) {
+    const at = id.indexOf("@");
+    const user = (at < 0 ? id : id.slice(0, at)).replace(/:.*/, ""); // via il ":N" del dispositivo
+    switch (at < 0 ? "" : id.slice(at + 1)) {
+      case "c.us":
+      case "s.whatsapp.net":
+        return "+" + user;
+      case "g.us":
+        return "Gruppo";
+      case "newsletter":
+        return "Canale";
+      case "lid":
+        return "Contatto WhatsApp";
+      default:
+        return user;
+    }
+  }
+
+  return { isGroup, chatOf, claimMessage, bumpChatList, displayId };
 });
