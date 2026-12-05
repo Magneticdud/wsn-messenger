@@ -69,6 +69,6 @@ CopyaGo: per ognuna, registrare i payload con `wsn-record` e annotare l'esito.
 - [ ] Test del client REST con un server finto e i payload registrati.
 - [ ] Test del frontend (almeno quelli che servono per i doppioni e l'ordine dei messaggi).
 - [ ] Misurare la RAM reale di wsn rispetto a WhatsApp Web e WhatsApp desktop.
-- [ ] CI: `go test`, `go vet`, build per Linux, Windows e macOS.
+- [x] CI: `go test`, `go vet`, build per Linux, Windows e macOS.
 - [ ] Icona dell'app (`build/appicon.png`).
 - [ ] Pacchetti: AppImage o Flatpak, e un .exe per Windows.
