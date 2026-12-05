@@ -74,8 +74,29 @@ func (a *App) Sessions() ([]waha.SessionInfo, error) {
 	return a.base.Sessions(ctx)
 }
 
-// DefaultSession è l'account da aprire all'avvio, dal config.
-func (a *App) DefaultSession() string { return a.cfg.Session }
+// DefaultSession è l'account da aprire all'avvio: WAHA_SESSION se è
+// impostata, altrimenti l'ultimo scelto nel selettore, altrimenti il config.
+func (a *App) DefaultSession() string {
+	if !a.cfg.SessionFromEnv {
+		if last := config.LoadState().LastSession; waha.ValidSessionName(last) {
+			return last
+		}
+	}
+	return a.cfg.Session
+}
+
+// RememberSession salva l'account scelto, per riaprirlo al prossimo avvio.
+func (a *App) RememberSession(name string) error {
+	if !waha.ValidSessionName(name) {
+		return errSessionName
+	}
+	st := config.LoadState()
+	if st.LastSession == name {
+		return nil
+	}
+	st.LastSession = name
+	return config.SaveState(st)
+}
 
 // CreateSession crea un nuovo account e lo avvia: subito dopo la sessione
 // chiede il QR o il codice di abbinamento.

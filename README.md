@@ -78,8 +78,10 @@ Ogni campo si può sovrascrivere con una variabile d'ambiente: `WAHA_URL`,
 `WAHA_API_KEY`, `WAHA_SESSION`, `WSN_RECORD_DIR`. Se `recordDir` è vuoto, la GUI
 non registra niente.
 
-`session` è solo l'account scelto all'avvio: se sul server non esiste, wsn
-apre il primo account collegato.
+`session` è l'account da aprire al primo avvio. Poi wsn si ricorda l'ultimo
+account scelto nel menu e lo salva in `state.json`, accanto a `config.json`, che
+invece non viene mai riscritto. `WAHA_SESSION`, se impostata, vince su entrambi.
+Se l'account non esiste sul server, wsn apre il primo collegato.
 
 ## Uso
 

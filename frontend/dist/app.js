@@ -238,6 +238,7 @@ function resetConvo() {
 function switchAccount(name) {
   stopTyping(); // finché state.session è ancora il vecchio account
   state.session = name;
+  api.RememberSession(name).catch((e) => console.warn("ultimo account non salvato", e));
   delete state.otherUnread[name];
   state.pairDismissed = false;
   state.pairMode = "qr";
