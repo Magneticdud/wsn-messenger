@@ -1,0 +1,12 @@
+{
+  "name": "redacted-000001",
+  "status": "WORKING",
+  "me": {
+    "id": "redacted-000002",
+    "lid": "redacted-000003",
+    "pushName": "redacted-000004"
+  },
+  "engine": {
+    "engine": "GOWS"
+  }
+}

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "redacted-000001",
+    "timestamp": 0,
+    "from": "redacted-000002",
+    "to": "redacted-000003",
+    "fromMe": false,
+    "participant": "redacted-000004",
+    "body": "redacted-000005",
+    "hasMedia": true,
+    "media": {
+      "url": "redacted-000006",
+      "mimetype": "image/png",
+      "filename": "redacted-000007"
+    },
+    "ack": 0,
+    "ackName": "redacted-000008",
+    "replyTo": {
+      "id": "redacted-000009",
+      "body": "redacted-000010"
+    }
+  },
+  {
+    "id": "redacted-000011",
+    "timestamp": 0,
+    "from": "redacted-000003",
+    "to": "redacted-000002",
+    "fromMe": true,
+    "body": "redacted-000012",
+    "hasMedia": false,
+    "ack": 0,
+    "ackName": "redacted-000013"
+  }
+]
