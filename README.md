@@ -53,8 +53,9 @@ payload veri, da riusare come fixture in CopyaGo (issue #1232 e #1234).
     devlikeapro/waha
   ```
 
-  Con WAHA Core gli allegati in arrivo potrebbero non essere scaricabili: è una
-  delle cose da verificare (vedi [TODO.md](TODO.md)).
+  Serve WAHA **2026.6.1 o più recente**: da quella versione la Core gratuita ha
+  tutte le funzioni che erano di Plus, comprese le sessioni multiple. Montare un
+  volume su `/app/.sessions` per non dover ricollegare i telefoni a ogni riavvio.
 - Go 1.26 o più recente (lo richiedono le dipendenze).
 - Per la GUI: la [CLI di Wails](https://wails.io/docs/gettingstarted/installation)
   (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`) e, su Linux, le
@@ -77,6 +78,11 @@ Ogni campo si può sovrascrivere con una variabile d'ambiente: `WAHA_URL`,
 `WAHA_API_KEY`, `WAHA_SESSION`, `WSN_RECORD_DIR`. Se `recordDir` è vuoto, la GUI
 non registra niente.
 
+`session` è l'account da aprire al primo avvio. Poi wsn si ricorda l'ultimo
+account scelto nel menu e lo salva in `state.json`, accanto a `config.json`, che
+invece non viene mai riscritto. `WAHA_SESSION`, se impostata, vince su entrambi.
+Se l'account non esiste sul server, wsn apre il primo collegato.
+
 ## Uso
 
 **Client desktop**
@@ -86,8 +92,23 @@ wails dev      # sviluppo, con ricarica del frontend
 wails build    # binario in build/bin/
 ```
 
-Al primo avvio, se la sessione non è collegata, wsn mostra il QR: su WhatsApp
-apri *Impostazioni → Dispositivi collegati → Collega un dispositivo*.
+**Account.** Ogni account è una sessione WAHA, una per numero di telefono, tutte
+sullo stesso server e con la stessa chiave. Si sceglie dal menu *Account* in cima
+alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
+🔗 da collegare, ⚪ fermo, 🔴 in errore) e i messaggi arrivati sugli altri.
+*➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
+lettere senza accenti, cifre, `-` e `_`.
+
+**Collegare un telefono.** Quando l'account non è collegato si apre la finestra
+di accesso. Se la sessione è ferma, o non esiste ancora sul server, c'è il bottone
+per avviarla o crearla. Poi ci sono due modi:
+
+- *Codice QR*: su WhatsApp *Impostazioni → Dispositivi collegati → Collega un
+  dispositivo* e inquadra il QR, che si aggiorna da solo.
+- *Numero di telefono*: scrivi il numero con il prefisso e premi *Ottieni codice*;
+  sul telefono scegli *Collega con il numero di telefono* e digita il codice.
+
+Chiusa la finestra, si riapre cliccando la barra di stato in basso.
 
 **Solo registrazione** (senza GUI, anche via SSH sul server):
 
@@ -95,6 +116,8 @@ apri *Impostazioni → Dispositivi collegati → Collega un dispositivo*.
 go run ./cmd/wsn-record -dir payloads
 # opzioni: -session '*'  -events 'message,message.any,session.status'
 ```
+
+Con `-session '*'` registra gli eventi di tutti gli account.
 
 Di default chiede `*` più `engine.event`, che WAHA esclude da `*`.
 

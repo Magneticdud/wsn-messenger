@@ -15,6 +15,10 @@ type Config struct {
 	APIKey    string `json:"apiKey"`    // WAHA_API_KEY
 	Session   string `json:"session"`   // WAHA_SESSION
 	RecordDir string `json:"recordDir"` // WSN_RECORD_DIR; vuoto = non registrare
+
+	// SessionFromEnv dice che Session viene da WAHA_SESSION: una scelta
+	// esplicita per questo avvio, che vince sull'ultimo account ricordato.
+	SessionFromEnv bool `json:"-"`
 }
 
 // Path è il percorso del file di configurazione.
@@ -48,5 +52,6 @@ func Load() (Config, error) {
 			*dst = v
 		}
 	}
+	_, c.SessionFromEnv = os.LookupEnv("WAHA_SESSION")
 	return c, nil
 }
