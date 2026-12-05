@@ -62,7 +62,7 @@ jobs:
         with:
           node-version: "22"
       - name: node --test
-        run: node --test frontend/test/
+        run: node --test frontend/test/*.test.js
 
   build:
     name: Build ${{ matrix.name }}
