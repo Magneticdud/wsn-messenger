@@ -1,0 +1,11 @@
+{
+  "id": "redacted-000001",
+  "timestamp": 0,
+  "from": "redacted-000002",
+  "to": "redacted-000003",
+  "fromMe": true,
+  "body": "redacted-000004",
+  "hasMedia": false,
+  "ack": 0,
+  "ackName": "redacted-000005"
+}

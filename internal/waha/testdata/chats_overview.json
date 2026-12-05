@@ -1,0 +1,23 @@
+[
+  {
+    "id": "redacted-000001",
+    "name": "redacted-000002",
+    "picture": "redacted-000003",
+    "lastMessage": {
+      "id": "redacted-000004",
+      "timestamp": 0,
+      "from": "redacted-000001",
+      "fromMe": false,
+      "body": "redacted-000005",
+      "hasMedia": false,
+      "ack": 0,
+      "ackName": "redacted-000006"
+    }
+  },
+  {
+    "id": "redacted-000007",
+    "name": "redacted-000008",
+    "picture": null,
+    "lastMessage": null
+  }
+]
