@@ -9,6 +9,7 @@ const state = {
   session: "",      // account scelto: "profilo/sessione"
   sessions: [],     // Account (SessionInfo + id e profilo) di tutti i profili
   profiles: [],     // nomi dei profili (server WAHA), nell'ordine del config
+  down: {},         // profili che non hanno risposto all'ultimo elenco: nome → errore
   otherUnread: {},  // messaggi arrivati sugli altri account, per nome
   pairView: "",     // vista aperta nella finestra di collegamento
   pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
@@ -199,7 +200,8 @@ async function loadSessions() {
   try {
     const res = (await api.Sessions()) || {};
     state.sessions = res.accounts || [];
-    const down = Object.keys(res.down || {});
+    state.down = res.down || {};
+    const down = Object.keys(state.down);
     if (down.length) setStatus("⚠ non risponde: " + down.join(", "));
   } catch (e) { fail("account", e); ok = false; }
   renderAccounts();
@@ -218,21 +220,30 @@ function renderAccounts() {
   // Con più profili gli account stanno in gruppi, uno per server.
   const multi = state.profiles.length > 1;
   const groups = new Map();
-  for (const s of list) {
-    let parent = sel;
-    if (multi) {
-      if (!groups.has(s.profile)) {
-        const g = document.createElement("optgroup");
-        g.label = s.profile;
-        groups.set(s.profile, g);
-        sel.append(g);
-      }
-      parent = groups.get(s.profile);
+  const group = (profile) => {
+    if (!groups.has(profile)) {
+      const g = document.createElement("optgroup");
+      g.label = profile;
+      groups.set(profile, g);
+      sel.append(g);
     }
+    return groups.get(profile);
+  };
+  for (const s of list) {
+    const parent = multi ? group(s.profile) : sel;
     const who = s.me && (s.me.pushName || displayId(s.me.id));
     const n = state.otherUnread[s.id];
     const text = `${STATUS_ICON[s.status] || "❔"} ${s.name}` + (who ? ` — ${who}` : "") + (n ? ` (${n})` : "");
     parent.append(new Option(text, s.id, false, s.id === state.session));
+  }
+  // Un server giù resta nel menu, così si vede perché i suoi account mancano.
+  if (multi) {
+    for (const [profile, err] of Object.entries(state.down)) {
+      const o = new Option("⚠ server non raggiungibile", "", false, false);
+      o.disabled = true;
+      o.title = err;
+      group(profile).append(o);
+    }
   }
   sel.append(new Option("➕ Nuovo account…", NEW_ACCOUNT));
   sel.value = state.session;
@@ -517,12 +528,15 @@ window.addEventListener("DOMContentLoaded", async () => {
 async function initAccount() {
   if (!(await loadSessions())) { refreshSession(); return; } // mostra l'errore
   state.ready = true;
-  if (!state.sessions.length) {
+  // Se il server dell'account scelto non risponde, non si passa a un altro
+  // server: lo si riprova quando il suo WebSocket si ricollega.
+  const downNow = splitAccount(state.session).profile in state.down;
+  if (!state.sessions.length && !downNow) {
     renderAccounts();
     showPair("new", { forced: true, msg: "Sul server non c'è ancora nessun account." });
     return;
   }
-  if (!state.sessions.some((s) => s.id === state.session)) {
+  if (!downNow && !state.sessions.some((s) => s.id === state.session)) {
     const pick = state.sessions.find((s) => s.status === "WORKING") || state.sessions[0];
     switchAccount(pick.id);
     return;

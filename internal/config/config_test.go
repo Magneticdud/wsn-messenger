@@ -114,6 +114,8 @@ func TestProfilesRejectAmbiguousOrBadConfig(t *testing.T) {
 		"nome vuoto":      `{"profiles":[{"name":"","baseUrl":"http://a"}]}`,
 		"nome ripetuto":   `{"profiles":[{"name":"a","baseUrl":"http://a"},{"name":"a","baseUrl":"http://b"}]}`,
 		"senza indirizzo": `{"profiles":[{"name":"a"}]}`,
+		"profilo ignoto":  `{"session":"altro/x","profiles":[{"name":"a","baseUrl":"http://a"}]}`,
+		"ignoto legacy":   `{"session":"lavoro/x"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {

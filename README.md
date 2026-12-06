@@ -103,24 +103,29 @@ e in wsn un profilo per ciascuna:
 
 - Il nome del profilo ha lettere, cifre, `-` e `_`. Un account è
   `profilo/sessione`. `session` e `WAHA_SESSION` accettano anche il solo nome
-  della sessione, che vale sul primo profilo.
+  della sessione, che vale sul primo profilo; un profilo che non esiste è un errore.
 - Con `profiles`, `baseUrl` e `apiKey` in cima al file (e `WAHA_URL`,
   `WAHA_API_KEY`) non sono ammessi: wsn si ferma invece di indovinare a quale
   server vadano.
 - Il menu *Account* raggruppa gli account per server. Gli eventi arrivano da tutti i
-  server insieme; se uno non risponde, gli altri continuano a funzionare.
+  server insieme; se uno non risponde, gli altri continuano a funzionare e nel menu
+  il suo gruppo dice *server non raggiungibile*.
+- Con `recordDir` e più profili, ogni profilo registra in `recordDir/<profilo>`.
 - Un file senza `profiles` funziona come prima: diventa un solo profilo, `waha`.
 
 Le chiavi restano in chiaro in `config.json`: tienilo con permessi `0600`.
 
 ### Chiavi limitate a una sessione
 
-Le versioni di WAHA richieste da wsn hanno anche chiavi che valgono **per una sola
-sessione** (`POST /api/keys`, da fare con la chiave di amministratore). Con una
-chiave così, WAHA elenca solo quella sessione e il WebSocket restringe `*` a
-quella sessione. wsn le usa senza configurazione speciale: basta metterla come
-`apiKey` del profilo. Non può creare altri account, e di default non può
-cancellare la sessione.
+Il sorgente di WAHA ha anche chiavi che valgono **per una sola sessione**
+(`POST /api/keys`, da fare con la chiave di amministratore). Secondo il sorgente,
+con una chiave così WAHA elenca solo quella sessione e il WebSocket restringe `*`
+a quella sessione; non può creare altri account, e di default non può cancellare
+la sessione. wsn le usa senza configurazione speciale: basta metterla come
+`apiKey` del profilo.
+
+> **Non ancora verificato** su un'istanza WAHA vera, né da quale versione di WAHA
+> le chiavi limitate esistono: vedi #51.
 
 ```sh
 curl -X POST http://127.0.0.1:3001/api/keys -H "X-Api-Key: $ADMIN_KEY" \
@@ -174,7 +179,9 @@ go run ./cmd/wsn-record -dir payloads
 # opzioni: -profile lavoro  -session '*'  -events 'message,message.any,session.status'
 ```
 
-Con `-session '*'` registra gli eventi di tutti gli account.
+Con `-session '*'` registra gli eventi di tutti gli account. `-session` accetta
+anche `profilo/sessione`. Senza `-dir` usa `recordDir` del config (con più profili
+`recordDir/<profilo>`, come la GUI), altrimenti `payloads`.
 
 Di default chiede `*` più `engine.event`, che WAHA esclude da `*`.
 

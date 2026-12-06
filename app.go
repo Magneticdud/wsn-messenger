@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +26,6 @@ type App struct {
 	ctx      context.Context
 	cfg      config.Config
 	profiles []*server
-	rec      *recorder.Recorder
 }
 
 // server è un profilo collegato: client senza sessione (la mette on()) e
@@ -33,18 +33,30 @@ type App struct {
 type server struct {
 	name string
 	base *waha.Client
-	lids waha.LIDResolver // LID → numero, per non mostrare i LID come telefoni
+	lids waha.LIDResolver   // LID → numero, per non mostrare i LID come telefoni
+	rec  *recorder.Recorder // nil se non si registra
 }
 
 func NewApp(cfg config.Config) *App {
 	a := &App{cfg: cfg}
 	for _, p := range cfg.Profiles {
-		a.profiles = append(a.profiles, &server{name: p.Name, base: waha.New(p.BaseURL, p.APIKey, "")})
-	}
-	if cfg.RecordDir != "" {
-		a.rec = &recorder.Recorder{Dir: cfg.RecordDir}
+		srv := &server{name: p.Name, base: waha.New(p.BaseURL, p.APIKey, "")}
+		if cfg.RecordDir != "" {
+			srv.rec = &recorder.Recorder{Dir: recordDir(cfg, p.Name)}
+		}
+		a.profiles = append(a.profiles, srv)
 	}
 	return a
+}
+
+// recordDir è la cartella delle registrazioni di un profilo. Con un solo
+// profilo è recordDir com'era; con più profili ognuno ha la sua
+// sottocartella, così i payload di server diversi non si mescolano.
+func recordDir(cfg config.Config, profile string) string {
+	if len(cfg.Profiles) < 2 {
+		return cfg.RecordDir
+	}
+	return filepath.Join(cfg.RecordDir, profile)
 }
 
 func (a *App) server(name string) *server {
@@ -70,14 +82,16 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) listen(ctx context.Context, srv *server) {
 	_ = srv.base.WithSession("*").Listen(ctx, func(ev waha.Event) {
+		// Si registra tutto, anche gli eventi con una sessione inattesa:
+		// lo scopo delle registrazioni è vedere i payload veri.
+		if srv.rec != nil {
+			if _, err := srv.rec.Save(ev); err != nil {
+				slog.Error("record", "profile", srv.name, "err", err)
+			}
+		}
 		if !waha.ValidSessionName(ev.Session) {
 			slog.Warn("evento senza sessione valida", "profile", srv.name, "event", ev.Event)
 			return
-		}
-		if a.rec != nil {
-			if _, err := a.rec.Save(ev); err != nil {
-				slog.Error("record", "err", err)
-			}
 		}
 		// Il registratore ha già salvato l'evento originale; al frontend
 		// arriva con i LID tradotti in numeri, come le chat in lista.
@@ -344,8 +358,5 @@ func (a *App) SetPresence(account, presence string) error {
 
 // Recording dice se gli eventi vengono salvati su file, e dove.
 func (a *App) Recording() string {
-	if a.rec == nil {
-		return ""
-	}
-	return a.rec.Dir
+	return a.cfg.RecordDir
 }

@@ -88,7 +88,7 @@ func (c *Config) normalize() error {
 			c.BaseURL = "http://localhost:3000"
 		}
 		c.Profiles = []Profile{{Name: LegacyProfile, BaseURL: c.BaseURL, APIKey: c.APIKey}}
-		return nil
+		return c.checkSession()
 	}
 	// Con i profili, una chiave anche in cima sarebbe ambigua (a quale server
 	// va?) e resterebbe in chiaro senza servire: meglio fermarsi.
@@ -109,6 +109,16 @@ func (c *Config) normalize() error {
 		if p.BaseURL == "" {
 			return fmt.Errorf("profilo %q: manca baseUrl", p.Name)
 		}
+	}
+	return c.checkSession()
+}
+
+// checkSession controlla che l'account di "session" (o WAHA_SESSION) sia su
+// un profilo che esiste: un errore di battitura non deve aprire in silenzio
+// un account di un altro server.
+func (c *Config) checkSession() error {
+	if p, _ := c.SplitAccount(c.Session); c.Profile(p) == nil {
+		return fmt.Errorf("session %q: profilo %q sconosciuto", c.Session, p)
 	}
 	return nil
 }
