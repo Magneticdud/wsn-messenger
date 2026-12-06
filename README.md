@@ -109,7 +109,11 @@ e in wsn un profilo per ciascuna:
   server vadano.
 - Il menu *Account* raggruppa gli account per server. Gli eventi arrivano da tutti i
   server insieme; se uno non risponde, gli altri continuano a funzionare e nel menu
-  il suo gruppo dice *server non raggiungibile*.
+  il suo gruppo dice *server non raggiungibile*. Ogni server si interroga per conto
+  suo: uno lento non fa aspettare gli account degli altri.
+- Il testo non inviato resta con la sua chat e il suo account: cambiando chat o
+  account il campo si svuota e lo si ritrova tornando lì. Anche un invio fallito
+  torna nella sua chat, mai in quella aperta nel frattempo.
 - Con `recordDir` e più profili, ogni profilo registra in `recordDir/<profilo>`.
 - Un file senza `profiles` funziona come prima: diventa un solo profilo, `waha`.
 

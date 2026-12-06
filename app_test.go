@@ -10,9 +10,9 @@ import (
 	"wsn/internal/config"
 )
 
-// Un server giù su due: Sessions restituisce gli account dell'altro, con gli
-// identificativi "profilo/sessione", e dice quale non ha risposto.
-func TestSessionsWithOneServerDown(t *testing.T) {
+// Ogni profilo si elenca da solo, con gli identificativi "profilo/sessione":
+// un server giù dà errore solo per il suo profilo.
+func TestProfileSessions(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/sessions" {
 			http.NotFound(w, r)
@@ -32,30 +32,21 @@ func TestSessionsWithOneServerDown(t *testing.T) {
 	}})
 	a.ctx = context.Background()
 
-	list, err := a.Sessions()
+	list, err := a.ProfileSessions("casa")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Accounts) != 2 || list.Accounts[0].ID != "casa/default" || list.Accounts[1].ID != "casa/negozio" {
-		t.Fatalf("accounts: %+v", list.Accounts)
+	if len(list) != 2 || list[0].ID != "casa/default" || list[1].ID != "casa/negozio" {
+		t.Fatalf("accounts: %+v", list)
 	}
-	if list.Accounts[0].Profile != "casa" || list.Accounts[0].Name != "default" {
-		t.Fatalf("account: %+v", list.Accounts[0])
+	if list[0].Profile != "casa" || list[0].Name != "default" {
+		t.Fatalf("account: %+v", list[0])
 	}
-	if _, ok := list.Down["lavoro"]; !ok || len(list.Down) != 1 {
-		t.Fatalf("down: %+v", list.Down)
+	if _, err := a.ProfileSessions("lavoro"); err == nil {
+		t.Fatal("errore atteso dal server giù")
 	}
-}
-
-func TestSessionsAllDown(t *testing.T) {
-	down := httptest.NewServer(http.NotFoundHandler())
-	downURL := down.URL
-	down.Close()
-
-	a := NewApp(config.Config{Profiles: []config.Profile{{Name: "waha", BaseURL: downURL}}})
-	a.ctx = context.Background()
-	if _, err := a.Sessions(); err == nil {
-		t.Fatal("errore atteso se nessun server risponde")
+	if _, err := a.ProfileSessions("altro"); err != errProfile {
+		t.Fatalf("profilo sconosciuto: %v", err)
 	}
 }
 

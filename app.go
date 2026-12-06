@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -142,46 +141,23 @@ type Account struct {
 	waha.SessionInfo
 }
 
-// AccountList è l'elenco degli account dei profili raggiungibili; Down dice
-// quali profili non hanno risposto, con l'errore.
-type AccountList struct {
-	Accounts []Account         `json:"accounts"`
-	Down     map[string]string `json:"down"`
-}
-
-// Sessions elenca gli account di tutti i profili, anche quelli fermi.
-// Fallisce solo se non risponde nessun profilo.
-func (a *App) Sessions() (*AccountList, error) {
+// ProfileSessions elenca gli account di un profilo, anche quelli fermi.
+// Il frontend la chiama per ogni profilo in parallelo: un server lento o giù
+// non fa aspettare gli account degli altri.
+func (a *App) ProfileSessions(profile string) ([]Account, error) {
+	srv := a.server(profile)
+	if srv == nil {
+		return nil, errProfile
+	}
 	ctx, cancel := a.call()
 	defer cancel()
-	type result struct {
-		list []waha.SessionInfo
-		err  error
+	list, err := srv.base.Sessions(ctx)
+	if err != nil {
+		return nil, err
 	}
-	results := make([]result, len(a.profiles))
-	var wg sync.WaitGroup
-	for i, srv := range a.profiles {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			results[i].list, results[i].err = srv.base.Sessions(ctx)
-		}()
-	}
-	wg.Wait()
-	out := &AccountList{Accounts: []Account{}, Down: map[string]string{}}
-	var lastErr error
-	for i, srv := range a.profiles {
-		if err := results[i].err; err != nil {
-			out.Down[srv.name] = err.Error()
-			lastErr = err
-			continue
-		}
-		for _, s := range results[i].list {
-			out.Accounts = append(out.Accounts, Account{ID: config.AccountID(srv.name, s.Name), Profile: srv.name, SessionInfo: s})
-		}
-	}
-	if len(out.Down) == len(a.profiles) {
-		return nil, lastErr
+	out := make([]Account, 0, len(list))
+	for _, s := range list {
+		out = append(out, Account{ID: config.AccountID(srv.name, s.Name), Profile: srv.name, SessionInfo: s})
 	}
 	return out, nil
 }
