@@ -70,5 +70,58 @@
     return profileCount > 1 && profile ? `${profile} › ${session}` : session;
   }
 
-  return { isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel };
+  // ---------- emoticon MSN ----------
+
+  // Le emoticon classiche di MSN e la loro emoji. Si convertono solo nel testo
+  // mostrato: il testo inviato resta quello scritto. Scelte per evitare falsi
+  // positivi: "8)" da solo non c'è (solo "8-)"), e mancano le lettere che nei
+  // testi normali sono elenchi o note: "(a)", "(b)", "(c)", "(d)", "(i)", "(p)", "(*)".
+  const EMOTICONS = [
+    [":)", "🙂"], [":-)", "🙂"],
+    [":D", "😃"], [":-D", "😃"],
+    [":(", "🙁"], [":-(", "🙁"],
+    [";)", "😉"], [";-)", "😉"],
+    [":P", "😛"], [":-P", "😛"],
+    [":O", "😮"], [":-O", "😮"],
+    [":|", "😐"], [":-|", "😐"],
+    [":S", "😕"], [":-S", "😕"],
+    [":$", "😳"], [":-$", "😳"],
+    [":@", "😠"], [":-@", "😠"],
+    [":'(", "😢"],
+    ["8-)", "😎"],
+    ["(L)", "❤️"], ["(U)", "💔"],
+    ["(Y)", "👍"], ["(N)", "👎"],
+    ["(K)", "💋"], ["(F)", "🌹"], ["(W)", "🥀"],
+    ["(H)", "😎"], ["(6)", "😈"],
+  ];
+  const EMOTICON_MAP = new Map(EMOTICONS.map(([k, v]) => [k.toUpperCase(), v]));
+
+  const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Prima i protetti (blocchi e frammenti di codice, indirizzi web): si lasciano
+  // com'erano. Poi le emoticon, non attaccate a lettere o cifre ("f(Y)", "10:D").
+  const EMOTICON_RE = new RegExp(
+    "```[\\s\\S]*?```|`[^`\\n]*`|(?:https?:\\/\\/|www\\.)\\S+|" +
+      "(?<![\\p{L}\\p{N}])(" +
+      [...EMOTICON_MAP.keys()].sort((a, b) => b.length - a.length).map(reEscape).join("|") +
+      ")(?![\\p{L}\\p{N}])",
+    "giu"
+  );
+
+  // convertEmoticons: il testo con le emoticon sostituite da emoji (solo per mostrarlo).
+  function convertEmoticons(text) {
+    return String(text || "").replace(EMOTICON_RE, (all, emo) => (emo ? EMOTICON_MAP.get(emo.toUpperCase()) : all));
+  }
+
+  // Emoji del picker, nell'ordine di MSN: una per emoticon, senza doppioni.
+  const PICKER_EMOJI = [...new Set(EMOTICONS.map(([, e]) => e)), "🎂", "☕", "🍺", "🎁", "🌟"];
+
+  // insertAt: inserisce `ins` nel testo al posto della selezione [start, end);
+  // dà il nuovo testo e la posizione del cursore dopo l'inserimento.
+  function insertAt(text, start, end, ins) {
+    const s = Math.max(0, Math.min(start, text.length));
+    const e = Math.max(s, Math.min(end, text.length));
+    return { text: text.slice(0, s) + ins + text.slice(e), caret: s + ins.length };
+  }
+
+  return { convertEmoticons, EMOTICONS, PICKER_EMOJI, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel };
 });

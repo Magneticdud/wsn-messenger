@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = require("../dist/logic.js");
+const { convertEmoticons, EMOTICONS, PICKER_EMOJI, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = require("../dist/logic.js");
 
 const inMsg = (id, from, extra = {}) => ({ id, from, to: "me@c.us", fromMe: false, timestamp: 1, ...extra });
 const outMsg = (id, to, extra = {}) => ({ id, from: "me@c.us", to, fromMe: true, timestamp: 1, ...extra });
@@ -128,4 +128,54 @@ test("splitAccount separa profilo e sessione al primo /", () => {
 test("accountLabel mostra il profilo solo se ce n'è più d'uno", () => {
   assert.equal(accountLabel("waha/negozio", 1), "negozio");
   assert.equal(accountLabel("lavoro/negozio", 2), "lavoro › negozio");
+});
+
+test("convertEmoticons: emoticon base", () => {
+  assert.equal(convertEmoticons("ciao :)"), "ciao 🙂");
+  assert.equal(convertEmoticons(":-) :D ;) :( :P"), "🙂 😃 😉 🙁 😛");
+  assert.equal(convertEmoticons("(L) e (Y)"), "❤️ e 👍");
+  assert.equal(convertEmoticons("bravo (Y)!"), "bravo 👍!");
+  assert.equal(convertEmoticons("8-) :'("), "😎 😢");
+});
+
+test("convertEmoticons: maiuscole e minuscole come in MSN", () => {
+  assert.equal(convertEmoticons("(l) (L) (y) :d :p"), "❤️ ❤️ 👍 😃 😛");
+});
+
+test("convertEmoticons: URL non toccati", () => {
+  assert.equal(convertEmoticons("vedi http://x/:) e (Y)"), "vedi http://x/:) e 👍");
+  assert.equal(convertEmoticons("https://a.it/?q=:D&b=(L)"), "https://a.it/?q=:D&b=(L)");
+  assert.equal(convertEmoticons("www.x.it/:)"), "www.x.it/:)");
+});
+
+test("convertEmoticons: codice non toccato", () => {
+  assert.equal(convertEmoticons("usa `a :) b` ma :)"), "usa `a :) b` ma 🙂");
+  assert.equal(convertEmoticons("```\nf(Y) :)\n(L)\n``` (L)"), "```\nf(Y) :)\n(L)\n``` ❤️");
+  // un apice solo non apre un frammento di codice
+  assert.equal(convertEmoticons("l'altro :) `x"), "l'altro 🙂 `x");
+});
+
+test("convertEmoticons: niente falsi positivi nel testo normale", () => {
+  for (const t of ["voto 8) ottimo", "(a) uno (b) due", "f(Y)", "ore 10:D", "Re:Pizza", "(c) 2026", "nota (*)", "a(L)b", ":Dopo", "(1)"]) {
+    assert.equal(convertEmoticons(t), t, t);
+  }
+});
+
+test("convertEmoticons: vuoto e non stringhe", () => {
+  assert.equal(convertEmoticons(""), "");
+  assert.equal(convertEmoticons(undefined), "");
+});
+
+test("convertEmoticons non modifica il testo di partenza (quello inviato)", () => {
+  const sent = "ciao :) (L)";
+  convertEmoticons(sent);
+  assert.equal(sent, "ciao :) (L)");
+});
+
+test("picker: emoji senza doppioni; insertAt inserisce al cursore o sostituisce la selezione", () => {
+  assert.equal(new Set(PICKER_EMOJI).size, PICKER_EMOJI.length);
+  assert.ok(EMOTICONS.length > 10);
+  assert.deepEqual(insertAt("ab", 1, 1, "🙂"), { text: "a🙂b", caret: 3 });
+  assert.deepEqual(insertAt("abc", 1, 3, "x"), { text: "ax", caret: 2 });
+  assert.deepEqual(insertAt("ab", 9, 99, "x"), { text: "abx", caret: 3 });
 });

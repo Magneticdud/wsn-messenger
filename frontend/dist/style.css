@@ -134,13 +134,22 @@ body {
 
 .typing { padding: 0 14px 4px; font-size: 11px; color: #6b7f93; font-style: italic; }
 
-.compose { padding: 0 6px 6px; }
+.compose { padding: 0 6px 6px; position: relative; }
 .toolbar {
   display: flex; gap: 2px; padding: 2px 4px; border: 1px solid #c9dff3; border-bottom: 0;
   border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #fbfdff, #e6f1fc);
 }
 .tool { border: 1px solid transparent; background: transparent; border-radius: 3px; padding: 1px 5px; font-size: 14px; }
 .tool:hover:not(:disabled) { border-color: var(--line); background: #fff; }
+.picker {
+  position: absolute; left: 6px; bottom: 100%; z-index: 5; width: 232px; padding: 4px;
+  display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
+  border: 1px solid var(--line); border-radius: 4px; background: linear-gradient(180deg, #fff, #eaf5ff);
+  box-shadow: 0 2px 8px rgba(14,60,116,.3);
+}
+.picker.hidden { display: none; }
+.emoji { border: 1px solid transparent; background: transparent; border-radius: 3px; padding: 2px 0; font-size: 18px; line-height: 1.2; }
+.emoji:hover { border-color: var(--line); background: #fff; }
 .compose-row { display: flex; gap: 6px; }
 .compose textarea {
   flex: 1; resize: none; font: inherit; padding: 6px;
