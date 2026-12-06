@@ -563,7 +563,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   window.runtime.EventsOn("waha:event", onEvent);
   window.runtime.EventsOn("waha:ws", (s, profile) => {
     if (s !== "connected") { setStatus(`Eventi${state.profiles.length > 1 ? " " + profile : ""}: ${s}`); return; }
-    if (!state.ready) { initAccount(); return; } // WAHA era giù all'avvio
+    // Finché l'avvio non è riuscito, solo il server dell'account scelto lo
+    // ritenta: un altro server che si ricollega aggiorna solo i suoi account.
+    if (!state.ready && splitAccount(state.session).profile === profile) { initAccount(); return; }
     loadProfile(profile);
     if (splitAccount(state.session).profile === profile) refreshSession();
   });
@@ -580,12 +582,26 @@ window.addEventListener("DOMContentLoaded", async () => {
 // altrimenti il primo collegato dello stesso server; senza nessun account su
 // quel server propone di crearne uno. Aspetta solo il server dell'account
 // scelto: gli altri riempiono il menu quando rispondono.
-// Se quel server non risponde, ci riprova quando un WebSocket si collega.
-async function initAccount() {
-  const { profile } = splitAccount(state.session);
+// Se quel server non risponde, ci riprova quando il suo WebSocket si collega.
+// Se nel frattempo l'utente ha scelto un altro account dal menu, la sua
+// scelta vince: l'avvio finisce lì, senza riportarlo sul server di prima.
+let initRunning = null;
+let initTried = false; // gli altri server si chiedono una volta sola: poi li aggiorna il loro WebSocket
+
+function initAccount() {
+  if (!initRunning) initRunning = doInitAccount().finally(() => { initRunning = null; });
+  return initRunning;
+}
+
+async function doInitAccount() {
+  const start = state.session;
+  const { profile } = splitAccount(start);
   const others = state.profiles.filter((p) => p !== profile);
-  others.forEach(loadProfile);
-  if (!(await loadProfile(profile))) { refreshSession(); return; } // mostra l'errore
+  if (!initTried) others.forEach(loadProfile);
+  initTried = true;
+  const ok = await loadProfile(profile);
+  if (state.session !== start) { state.ready = true; return; } // ha scelto l'utente
+  if (!ok) { refreshSession(); return; } // mostra l'errore
   state.ready = true;
   // Si ripiega solo su un account dello stesso server: passare a un altro
   // server dev'essere una scelta esplicita dal menu.
