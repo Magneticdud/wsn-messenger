@@ -6,8 +6,11 @@ const api = window.go.main.App;
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  session: "",      // account scelto (nome della sessione WAHA)
-  sessions: [],     // SessionInfo di tutti gli account del server
+  session: "",      // account scelto: "profilo/sessione"
+  sessions: [],     // Account (SessionInfo + id e profilo) di tutti i profili
+  byProfile: {},    // account per profilo, come li ha dati l'ultimo elenco
+  profiles: [],     // nomi dei profili (server WAHA), nell'ordine del config
+  down: {},         // profili che non hanno risposto all'ultimo elenco: nome → errore
   otherUnread: {},  // messaggi arrivati sugli altri account, per nome
   pairView: "",     // vista aperta nella finestra di collegamento
   pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
@@ -17,6 +20,7 @@ const state = {
   current: null,    // chatId aperta
   seen: new Set(),  // id dei messaggi già mostrati (anti-doppioni)
   unread: new Set(),
+  drafts: new Map(), // testo non inviato per account e chat: non segue l'utente altrove
   typingTimer: null,
   typingOn: false,
 };
@@ -24,7 +28,9 @@ const state = {
 // ---------- utilità ----------
 
 // isGroup, chatOf, claimMessage, bumpChatList: logica pura in logic.js (testata con node --test).
-const { isGroup, chatOf, claimMessage, bumpChatList, displayId } = window.WsnLogic;
+const { isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = window.WsnLogic;
+
+const label = (id) => accountLabel(id, state.profiles.length);
 
 function nameOf(chatId) {
   const c = state.chats.find((c) => c.id === chatId);
@@ -127,8 +133,33 @@ function appendMsg(m) {
   if (stick || m.fromMe) log.scrollTop = log.scrollHeight;
 }
 
+// Le bozze stanno con il loro account e la loro chat: un testo scritto per
+// una chat non deve restare nel campo quando se ne apre un'altra, magari su
+// un altro server, dove finirebbe con un invio.
+const draftKey = (session, chat) => session + "\n" + chat;
+
+function keepDraft(session, chat, text) {
+  const k = draftKey(session, chat);
+  const old = state.drafts.get(k);
+  if (text) state.drafts.set(k, old && old !== text ? text + "\n" + old : text);
+}
+
+// saveDraft mette da parte quello che c'è nel campo e lo svuota.
+function saveDraft() {
+  const ta = $("text");
+  if (state.session && state.current) {
+    state.drafts.delete(draftKey(state.session, state.current));
+    keepDraft(state.session, state.current, ta.value.trim() ? ta.value : "");
+  }
+  ta.value = "";
+}
+
 async function openChat(id) {
+  saveDraft();
   state.current = id;
+  const k = draftKey(state.session, id);
+  $("text").value = state.drafts.get(k) || "";
+  state.drafts.delete(k);
   state.unread.delete(id);
   state.seen.clear();
   const c = state.chats.find((c) => c.id === id) || {};
@@ -164,8 +195,11 @@ async function send(ev) {
     const m = await api.SendText(session, chat, text);
     if (m && m.id && state.session === session && state.current === chat) { appendMsg(m); bumpChat(m); }
   } catch (e) {
-    ta.value = text;
-    fail("invio", e);
+    // Il testo torna alla sua chat: nel campo se è ancora aperta, altrimenti
+    // nella sua bozza, così non parte da un altro account o verso un'altra chat.
+    if (state.session === session && state.current === chat) ta.value = ta.value ? text + "\n" + ta.value : text;
+    else keepDraft(session, chat, text);
+    fail(`invio a ${nameOf(chat)} (${label(session)})`, e);
   }
 }
 
@@ -190,12 +224,38 @@ function stopTyping() {
 const STATUS_ICON = { WORKING: "🟢", SCAN_QR_CODE: "🔗", STARTING: "⏳", STOPPED: "⚪", FAILED: "🔴" };
 const NEW_ACCOUNT = "\u0000new";
 
-// loadSessions aggiorna l'elenco degli account; false se WAHA non risponde.
-async function loadSessions() {
+// Gli account si chiedono a ogni profilo per conto suo: un server lento o giù
+// non fa aspettare gli altri, e il menu si aggiorna man mano che rispondono.
+// Le chiamate ravvicinate per lo stesso profilo (es. una raffica di
+// session.status) si accodano a quella in corso: al massimo una in più.
+const profileLoads = new Map(); // profilo → { running, queued }
+
+// loadProfile aggiorna gli account di un profilo; false se il server non risponde.
+function loadProfile(profile) {
+  let l = profileLoads.get(profile);
+  if (!l) profileLoads.set(profile, (l = { running: null, queued: null }));
+  if (!l.running) {
+    l.running = fetchProfile(profile).finally(() => { l.running = null; });
+    return l.running;
+  }
+  if (!l.queued) l.queued = l.running.then(() => { l.queued = null; return loadProfile(profile); });
+  return l.queued;
+}
+
+async function fetchProfile(profile) {
   let ok = true;
   try {
-    state.sessions = (await api.Sessions()) || [];
-  } catch (e) { fail("account", e); ok = false; }
+    state.byProfile[profile] = (await api.ProfileSessions(profile)) || [];
+    delete state.down[profile];
+  } catch (e) {
+    delete state.byProfile[profile];
+    state.down[profile] = String(e);
+    console.error("account", profile, e);
+    ok = false;
+  }
+  state.sessions = state.profiles.flatMap((p) => state.byProfile[p] || []);
+  const down = Object.keys(state.down);
+  if (down.length) setStatus("⚠ non risponde: " + down.join(", "));
   renderAccounts();
   return ok;
 }
@@ -204,14 +264,38 @@ function renderAccounts() {
   const sel = $("account");
   sel.replaceChildren();
   const list = [...state.sessions];
-  if (state.session && !list.some((s) => s.name === state.session)) {
-    list.push({ name: state.session, status: "" }); // configurato ma non ancora sul server
+  if (state.session && !list.some((s) => s.id === state.session)) {
+    // configurato ma non ancora sul server
+    const { profile, session } = splitAccount(state.session);
+    list.push({ id: state.session, profile, name: session, status: "" });
   }
+  // Con più profili gli account stanno in gruppi, uno per server.
+  const multi = state.profiles.length > 1;
+  const groups = new Map();
+  const group = (profile) => {
+    if (!groups.has(profile)) {
+      const g = document.createElement("optgroup");
+      g.label = profile;
+      groups.set(profile, g);
+      sel.append(g);
+    }
+    return groups.get(profile);
+  };
   for (const s of list) {
+    const parent = multi ? group(s.profile) : sel;
     const who = s.me && (s.me.pushName || displayId(s.me.id));
-    const n = state.otherUnread[s.name];
-    const label = `${STATUS_ICON[s.status] || "❔"} ${s.name}` + (who ? ` — ${who}` : "") + (n ? ` (${n})` : "");
-    sel.append(new Option(label, s.name, false, s.name === state.session));
+    const n = state.otherUnread[s.id];
+    const text = `${STATUS_ICON[s.status] || "❔"} ${s.name}` + (who ? ` — ${who}` : "") + (n ? ` (${n})` : "");
+    parent.append(new Option(text, s.id, false, s.id === state.session));
+  }
+  // Un server giù resta nel menu, così si vede perché i suoi account mancano.
+  if (multi) {
+    for (const [profile, err] of Object.entries(state.down)) {
+      const o = new Option("⚠ server non raggiungibile", "", false, false);
+      o.disabled = true;
+      o.title = err;
+      group(profile).append(o);
+    }
   }
   sel.append(new Option("➕ Nuovo account…", NEW_ACCOUNT));
   sel.value = state.session;
@@ -226,12 +310,14 @@ function resetConvo() {
   for (const el of ["convo-head", "log", "compose", "typing"]) $(el).classList.add("hidden");
   $("empty").classList.remove("hidden");
   $("log").replaceChildren();
+  $("text").value = "";
   $("me-name").textContent = "wsn messenger";
   renderChats();
 }
 
 function switchAccount(name) {
   stopTyping(); // finché state.session è ancora il vecchio account
+  saveDraft();
   state.session = name;
   api.RememberSession(name).catch((e) => console.warn("ultimo account non salvato", e));
   delete state.otherUnread[name];
@@ -255,8 +341,8 @@ async function refreshSession() {
   } catch (e) {
     if (session !== state.session) return;
     if (String(e).includes("HTTP 404")) {
-      setStatus(`L'account ${session} non esiste sul server`);
-      showPair("msg", { msg: `L'account «${session}» non esiste ancora sul server WAHA.`, start: "Crea e avvia" });
+      setStatus(`L'account ${label(session)} non esiste sul server`);
+      showPair("msg", { msg: `L'account «${label(session)}» non esiste ancora sul server WAHA.`, start: "Crea e avvia" });
     } else {
       fail("WAHA non raggiungibile", e);
       showPair("msg", { msg: "WAHA non raggiungibile: " + e });
@@ -265,7 +351,7 @@ async function refreshSession() {
   }
   if (session !== state.session) return;
   if (s.me) $("me-name").textContent = s.me.pushName || displayId(s.me.id);
-  setStatus(`${s.name}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
+  setStatus(`${label(session)}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
   if (state.pairView === "new") return; // non portare via il modulo a chi sta scrivendo
   if (s.status === "WORKING") {
     state.pairDismissed = false; // se si scollega, la finestra deve tornare
@@ -274,9 +360,9 @@ async function refreshSession() {
   } else if (s.status === "SCAN_QR_CODE") {
     showPair("link");
   } else if (s.status === "STOPPED" || s.status === "FAILED") {
-    showPair("msg", { msg: `L'account «${s.name}» è ${s.status === "FAILED" ? "in errore" : "fermo"}.`, start: "Avvia sessione" });
+    showPair("msg", { msg: `L'account «${label(session)}» è ${s.status === "FAILED" ? "in errore" : "fermo"}.`, start: "Avvia sessione" });
   } else {
-    showPair("msg", { msg: `Avvio di «${s.name}»: ${s.status}...` });
+    showPair("msg", { msg: `Avvio di «${label(session)}»: ${s.status}...` });
     schedulePairRefresh(3000);
   }
 }
@@ -288,7 +374,7 @@ async function showPair(view, { msg = "", start = "", forced = false } = {}) {
   if (!forced && (state.pairDismissed || state.pairView === "new")) return;
   state.pairView = view;
   $("pair").classList.remove("hidden");
-  $("pair-title").textContent = view === "new" ? "Nuovo account" : `Accedi a wsn messenger — ${state.session}`;
+  $("pair-title").textContent = view === "new" ? "Nuovo account" : `Accedi a wsn messenger — ${label(state.session)}`;
   $("pair-msg").textContent = msg;
   $("pair-msg").classList.toggle("hidden", !msg);
   $("pair-link").classList.toggle("hidden", view !== "link");
@@ -297,12 +383,21 @@ async function showPair(view, { msg = "", start = "", forced = false } = {}) {
   $("start").classList.toggle("hidden", !start);
   // Senza nessun account sul server non c'è niente dietro la finestra.
   $("pair-close").classList.toggle("hidden", view === "new" && !state.sessions.length);
-  if (view === "new") { $("new-name").focus(); return; }
+  if (view === "new") { renderNewProfile(); $("new-name").focus(); return; }
   if (view === "link") {
     setPairMode(state.pairMode);
     // Il QR di WhatsApp scade dopo poco: si ricarica finché serve.
     schedulePairRefresh(20000);
   }
+}
+
+// Il server su cui creare l'account: si sceglie solo se ce n'è più d'uno,
+// e di default è quello dell'account aperto.
+function renderNewProfile() {
+  const sel = $("new-profile");
+  sel.replaceChildren(...state.profiles.map((p) => new Option(p, p)));
+  sel.value = splitAccount(state.session).profile || state.profiles[0];
+  $("new-profile-row").classList.toggle("hidden", state.profiles.length < 2);
 }
 
 async function setPairMode(mode) {
@@ -365,8 +460,10 @@ async function requestCode(ev) {
 async function createAccount(ev) {
   ev.preventDefault();
   const name = $("new-name").value.trim();
+  const profile = $("new-profile").value || state.profiles[0];
+  const id = `${profile}/${name}`;
   try {
-    await api.CreateSession(name);
+    await api.CreateSession(id);
   } catch (e) {
     $("pair-msg").textContent = "Account non creato: " + e;
     $("pair-msg").classList.remove("hidden");
@@ -374,15 +471,15 @@ async function createAccount(ev) {
   }
   $("new-name").value = "";
   hidePair(); // switchAccount riapre la finestra sul collegamento
-  await loadSessions();
-  switchAccount(name);
+  switchAccount(id);
+  loadProfile(profile); // il menu lo segna appena il suo server risponde
 }
 
 async function startSession() {
   try {
     await api.StartSession(state.session);
   } catch (e) { fail("avvio", e); return; }
-  await loadSessions();
+  await loadProfile(splitAccount(state.session).profile);
   refreshSession();
 }
 
@@ -390,7 +487,7 @@ async function startSession() {
 
 function onEvent(name, session, p) {
   if (name === "session.status") {
-    loadSessions();
+    loadProfile(splitAccount(session).profile);
     if (session === state.session) refreshSession();
     return;
   }
@@ -464,34 +561,59 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
 
   window.runtime.EventsOn("waha:event", onEvent);
-  window.runtime.EventsOn("waha:ws", (s) => {
-    if (s !== "connected") { setStatus("Eventi: " + s); return; }
-    if (!state.ready) { initAccount(); return; } // WAHA era giù all'avvio
-    loadSessions();
-    refreshSession();
+  window.runtime.EventsOn("waha:ws", (s, profile) => {
+    if (s !== "connected") { setStatus(`Eventi${state.profiles.length > 1 ? " " + profile : ""}: ${s}`); return; }
+    // Finché l'avvio non è riuscito, solo il server dell'account scelto lo
+    // ritenta: un altro server che si ricollega aggiorna solo i suoi account.
+    if (!state.ready && splitAccount(state.session).profile === profile) { initAccount(); return; }
+    loadProfile(profile);
+    if (splitAccount(state.session).profile === profile) refreshSession();
   });
 
   const rec = await api.Recording();
   if (rec) console.info("registrazione eventi in", rec);
 
+  state.profiles = (await api.Profiles()) || [];
   state.session = await api.DefaultSession();
   initAccount();
 });
 
 // initAccount sceglie l'account iniziale: quello del config se esiste,
-// altrimenti il primo collegato; senza nessun account propone di crearne uno.
-// Se WAHA non risponde, ci riprova quando il WebSocket si collega.
-async function initAccount() {
-  if (!(await loadSessions())) { refreshSession(); return; } // mostra l'errore
+// altrimenti il primo collegato dello stesso server; senza nessun account su
+// quel server propone di crearne uno. Aspetta solo il server dell'account
+// scelto: gli altri riempiono il menu quando rispondono.
+// Se quel server non risponde, ci riprova quando il suo WebSocket si collega.
+// Se nel frattempo l'utente ha scelto un altro account dal menu, la sua
+// scelta vince: l'avvio finisce lì, senza riportarlo sul server di prima.
+let initRunning = null;
+let initTried = false; // gli altri server si chiedono una volta sola: poi li aggiorna il loro WebSocket
+
+function initAccount() {
+  if (!initRunning) initRunning = doInitAccount().finally(() => { initRunning = null; });
+  return initRunning;
+}
+
+async function doInitAccount() {
+  const start = state.session;
+  const { profile } = splitAccount(start);
+  const others = state.profiles.filter((p) => p !== profile);
+  if (!initTried) others.forEach(loadProfile);
+  initTried = true;
+  const ok = await loadProfile(profile);
+  if (state.session !== start) { state.ready = true; return; } // ha scelto l'utente
+  if (!ok) { refreshSession(); return; } // mostra l'errore
   state.ready = true;
-  if (!state.sessions.length) {
+  // Si ripiega solo su un account dello stesso server: passare a un altro
+  // server dev'essere una scelta esplicita dal menu.
+  const same = state.byProfile[profile] || [];
+  if (!same.length && !others.length) {
     renderAccounts();
     showPair("new", { forced: true, msg: "Sul server non c'è ancora nessun account." });
     return;
   }
-  if (!state.sessions.some((s) => s.name === state.session)) {
-    const pick = state.sessions.find((s) => s.status === "WORKING") || state.sessions[0];
-    switchAccount(pick.name);
+  if (same.length && !same.some((s) => s.id === state.session)) {
+    const pick = same.find((s) => s.status === "WORKING") || same[0];
+    switchAccount(pick.id);
     return;
   }
   renderAccounts();

@@ -83,6 +83,72 @@ account scelto nel menu e lo salva in `state.json`, accanto a `config.json`, che
 invece non viene mai riscritto. `WAHA_SESSION`, se impostata, vince su entrambi.
 Se l'account non esiste sul server, wsn apre il primo collegato.
 
+### Più server: personale e lavoro separati
+
+La chiave `WAHA_API_KEY` è la chiave **di amministratore di tutto il server**:
+chi ce l'ha vede, legge e comanda *tutte* le sessioni, non solo la sua. Nascondere
+un account nel client non protegge niente. Per tenere separati account personali
+e di lavoro servono **due istanze WAHA**, ognuna con la sua chiave e il suo volume,
+e in wsn un profilo per ciascuna:
+
+```json
+{
+  "session": "casa/default",
+  "profiles": [
+    { "name": "casa",   "baseUrl": "http://127.0.0.1:3001",  "apiKey": "chiave-di-casa" },
+    { "name": "lavoro", "baseUrl": "https://waha.ditta.it",  "apiKey": "chiave-di-lavoro" }
+  ]
+}
+```
+
+- Il nome del profilo ha lettere, cifre, `-` e `_`. Un account è
+  `profilo/sessione`. `session` e `WAHA_SESSION` accettano anche il solo nome
+  della sessione, che vale sul primo profilo; un profilo che non esiste è un errore.
+- Con `profiles`, `baseUrl` e `apiKey` in cima al file (e `WAHA_URL`,
+  `WAHA_API_KEY`) non sono ammessi: wsn si ferma invece di indovinare a quale
+  server vadano.
+- Il menu *Account* raggruppa gli account per server. Gli eventi arrivano da tutti i
+  server insieme; se uno non risponde, gli altri continuano a funzionare e nel menu
+  il suo gruppo dice *server non raggiungibile*. Ogni server si interroga per conto
+  suo: uno lento non fa aspettare gli account degli altri.
+- Il testo non inviato resta con la sua chat e il suo account: cambiando chat o
+  account il campo si svuota e lo si ritrova tornando lì. Anche un invio fallito
+  torna nella sua chat, mai in quella aperta nel frattempo.
+- Con `recordDir` e più profili, ogni profilo registra in `recordDir/<profilo>`.
+- Un file senza `profiles` funziona come prima: diventa un solo profilo, `waha`.
+
+Le chiavi restano in chiaro in `config.json`: tienilo con permessi `0600`.
+
+### Chiavi limitate a una sessione
+
+Il sorgente di WAHA ha anche chiavi che valgono **per una sola sessione**
+(`POST /api/keys`, da fare con la chiave di amministratore). Secondo il sorgente,
+con una chiave così WAHA elenca solo quella sessione e il WebSocket restringe `*`
+a quella sessione; non può creare altri account, e di default non può cancellare
+la sessione. wsn le usa senza configurazione speciale: basta metterla come
+`apiKey` del profilo.
+
+> **Non ancora verificato** su un'istanza WAHA vera, né da quale versione di WAHA
+> le chiavi limitate esistono: vedi #51.
+
+```sh
+curl -X POST http://127.0.0.1:3001/api/keys -H "X-Api-Key: $ADMIN_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"isAdmin": false, "session": "default", "isActive": true}'
+```
+
+Una chiave limitata protegge da chi ha *solo la chiave*, non da chi controlla
+la macchina o il volume di WAHA: chi ha i file della sessione ne ha una copia.
+Per separare davvero personale e lavoro servono due server su macchine diverse.
+
+### La chiave sul WebSocket
+
+Sul WebSocket degli eventi WAHA accetta la chiave **solo nella query**
+(`/ws?x-api-key=...`): l'header `X-Api-Key` lì viene ignorato. WAHA la toglie dai
+propri log, ma un reverse proxy davanti a WAHA può scriverla nei suoi: escludi
+`/ws` dai log di accesso, oppure usa una chiave limitata. wsn non la mostra in
+errori, log o barra di stato.
+
 ## Uso
 
 **Client desktop**
@@ -92,8 +158,8 @@ wails dev      # sviluppo, con ricarica del frontend
 wails build    # binario in build/bin/
 ```
 
-**Account.** Ogni account è una sessione WAHA, una per numero di telefono, tutte
-sullo stesso server e con la stessa chiave. Si sceglie dal menu *Account* in cima
+**Account.** Ogni account è una sessione WAHA, una per numero di telefono, sul
+server del suo profilo. Si sceglie dal menu *Account* in cima
 alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
 🔗 da collegare, ⚪ fermo, 🔴 in errore) e i messaggi arrivati sugli altri.
 *➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
@@ -114,10 +180,12 @@ Chiusa la finestra, si riapre cliccando la barra di stato in basso.
 
 ```sh
 go run ./cmd/wsn-record -dir payloads
-# opzioni: -session '*'  -events 'message,message.any,session.status'
+# opzioni: -profile lavoro  -session '*'  -events 'message,message.any,session.status'
 ```
 
-Con `-session '*'` registra gli eventi di tutti gli account.
+Con `-session '*'` registra gli eventi di tutti gli account. `-session` accetta
+anche `profilo/sessione`. Senza `-dir` usa `recordDir` del config (con più profili
+`recordDir/<profilo>`, come la GUI), altrimenti `payloads`.
 
 Di default chiede `*` più `engine.event`, che WAHA esclude da `*`.
 

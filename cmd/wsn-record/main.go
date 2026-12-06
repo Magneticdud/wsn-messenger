@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -26,17 +27,49 @@ func main() {
 		fmt.Fprintln(os.Stderr, "config:", err)
 		os.Exit(1)
 	}
-	dir := flag.String("dir", firstNonEmpty(cfg.RecordDir, "payloads"), "cartella dove salvare gli eventi")
-	session := flag.String("session", cfg.Session, "sessione WAHA (* per tutte)")
+	dir := flag.String("dir", "", "cartella dove salvare gli eventi (default: recordDir del config, altrimenti payloads; con più profili una sottocartella per profilo)")
+	defProfile, defSession := cfg.SplitAccount(cfg.Session)
+	profile := flag.String("profile", defProfile, "profilo del config (server WAHA) da registrare")
+	session := flag.String("session", defSession, "sessione WAHA (* per tutte), oppure profilo/sessione")
 	events := flag.String("events", "*,engine.event", "eventi separati da virgola (* non include engine.event)")
 	flag.Parse()
+
+	// -session accetta anche "profilo/sessione", come session nel config.
+	if strings.Contains(*session, "/") {
+		p, s := cfg.SplitAccount(*session)
+		if explicit("profile") && p != *profile {
+			fmt.Fprintf(os.Stderr, "-profile %q e -session %q indicano profili diversi\n", *profile, *session)
+			os.Exit(2)
+		}
+		*profile, *session = p, s
+	}
+	if *session != "*" && !waha.ValidSessionName(*session) {
+		fmt.Fprintf(os.Stderr, "sessione %q non valida: lettere, cifre, - e _, oppure *\n", *session)
+		os.Exit(2)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	c := waha.New(cfg.BaseURL, cfg.APIKey, *session)
+	p := cfg.Profile(*profile)
+	if p == nil {
+		fmt.Fprintf(os.Stderr, "profilo %q non trovato nel config\n", *profile)
+		os.Exit(2)
+	}
+	if *dir == "" {
+		// Come la GUI: con più profili ognuno ha la sua sottocartella, anche
+		// in payloads, così i server non si mescolano tra un avvio e l'altro.
+		*dir = "payloads"
+		if cfg.RecordDir != "" {
+			*dir = cfg.RecordDir
+		}
+		if len(cfg.Profiles) > 1 {
+			*dir = filepath.Join(*dir, p.Name)
+		}
+	}
+	c := waha.New(p.BaseURL, p.APIKey, *session)
 	rec := &recorder.Recorder{Dir: *dir}
-	slog.Info("in ascolto", "waha", cfg.BaseURL, "session", *session, "dir", *dir)
+	slog.Info("in ascolto", "profile", p.Name, "waha", p.BaseURL, "session", *session, "dir", *dir)
 
 	err = c.Listen(ctx, func(ev waha.Event) {
 		path, err := rec.Save(ev)
@@ -52,11 +85,13 @@ func main() {
 	}
 }
 
-func firstNonEmpty(s ...string) string {
-	for _, v := range s {
-		if v != "" {
-			return v
+// explicit dice se il flag name è stato passato sulla riga di comando.
+func explicit(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
 		}
-	}
-	return ""
+	})
+	return found
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,102 +16,188 @@ import (
 )
 
 // App è il ponte tra il frontend (window.go.main.App.*) e WAHA.
-// Ogni sessione WAHA è un account (un numero di telefono). L'account scelto
-// lo tiene solo il frontend e lo passa a ogni chiamata: così una risposta
-// in volo durante un cambio di account non può finire sull'account sbagliato.
-// Gli eventi arrivano da tutte le sessioni.
+// Un profilo è un server WAHA con la sua chiave; un account è una sessione
+// su un profilo, identificata da "profilo/sessione". L'account scelto lo
+// tiene solo il frontend e lo passa a ogni chiamata: così una risposta in
+// volo durante un cambio di account non può finire sull'account sbagliato.
+// Gli eventi arrivano da tutte le sessioni di tutti i profili.
 type App struct {
-	ctx  context.Context
-	cfg  config.Config
-	base *waha.Client // server e chiave; la sessione la mette on()
-	rec  *recorder.Recorder
-	lids waha.LIDResolver // LID → numero, per non mostrare i LID come telefoni
+	ctx      context.Context
+	cfg      config.Config
+	profiles []*server
+}
+
+// server è un profilo collegato: client senza sessione (la mette on()) e
+// cache dei LID. Ogni server ha la sua cache: i dati non passano da uno all'altro.
+type server struct {
+	name string
+	base *waha.Client
+	lids waha.LIDResolver   // LID → numero, per non mostrare i LID come telefoni
+	rec  *recorder.Recorder // nil se non si registra
 }
 
 func NewApp(cfg config.Config) *App {
-	a := &App{cfg: cfg, base: waha.New(cfg.BaseURL, cfg.APIKey, cfg.Session)}
-	if cfg.RecordDir != "" {
-		a.rec = &recorder.Recorder{Dir: cfg.RecordDir}
+	a := &App{cfg: cfg}
+	for _, p := range cfg.Profiles {
+		srv := &server{name: p.Name, base: waha.New(p.BaseURL, p.APIKey, "")}
+		if cfg.RecordDir != "" {
+			srv.rec = &recorder.Recorder{Dir: recordDir(cfg, p.Name)}
+		}
+		a.profiles = append(a.profiles, srv)
 	}
 	return a
 }
 
-// startup parte quando la finestra è pronta: apre il WebSocket degli eventi
-// di tutte le sessioni e li inoltra al frontend come "waha:event"
-// (nome, sessione, payload); il frontend tiene quelli dell'account scelto.
+// recordDir è la cartella delle registrazioni di un profilo. Con un solo
+// profilo è recordDir com'era; con più profili ognuno ha la sua
+// sottocartella, così i payload di server diversi non si mescolano.
+func recordDir(cfg config.Config, profile string) string {
+	if len(cfg.Profiles) < 2 {
+		return cfg.RecordDir
+	}
+	return filepath.Join(cfg.RecordDir, profile)
+}
+
+func (a *App) server(name string) *server {
+	for _, s := range a.profiles {
+		if s.name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+// startup parte quando la finestra è pronta: per ogni profilo apre il
+// WebSocket degli eventi di tutte le sessioni e li inoltra al frontend come
+// "waha:event" (nome, account, payload); il frontend tiene quelli
+// dell'account scelto. Lo stato del WebSocket arriva come "waha:ws" (stato, profilo).
+// Con una chiave limitata a una sessione, WAHA restringe "*" a quella sessione.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	go func() {
-		_ = a.base.WithSession("*").Listen(ctx, func(ev waha.Event) {
-			if a.rec != nil {
-				if _, err := a.rec.Save(ev); err != nil {
-					slog.Error("record", "err", err)
-				}
+	for _, srv := range a.profiles {
+		go a.listen(ctx, srv)
+	}
+}
+
+func (a *App) listen(ctx context.Context, srv *server) {
+	_ = srv.base.WithSession("*").Listen(ctx, func(ev waha.Event) {
+		// Si registra tutto, anche gli eventi con una sessione inattesa:
+		// lo scopo delle registrazioni è vedere i payload veri.
+		if srv.rec != nil {
+			if _, err := srv.rec.Save(ev); err != nil {
+				slog.Error("record", "profile", srv.name, "err", err)
 			}
-			// Il registratore ha già salvato l'evento originale; al frontend
-			// arriva con i LID tradotti in numeri, come le chat in lista.
-			payload := ev.Payload
-			if waha.ValidSessionName(ev.Session) {
-				lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				payload = a.lids.PhonePayload(lctx, a.base.WithSession(ev.Session), ev.Event, payload)
-				cancel()
-			}
-			runtime.EventsEmit(ctx, "waha:event", ev.Event, ev.Session, payload)
-		}, func(state string) {
-			runtime.EventsEmit(ctx, "waha:ws", state)
-		})
-	}()
+		}
+		if !waha.ValidSessionName(ev.Session) {
+			slog.Warn("evento senza sessione valida", "profile", srv.name, "event", ev.Event)
+			return
+		}
+		// Il registratore ha già salvato l'evento originale; al frontend
+		// arriva con i LID tradotti in numeri, come le chat in lista.
+		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		payload := srv.lids.PhonePayload(lctx, srv.base.WithSession(ev.Session), ev.Event, ev.Payload)
+		cancel()
+		runtime.EventsEmit(ctx, "waha:event", ev.Event, config.AccountID(srv.name, ev.Session), payload)
+	}, func(state string) {
+		runtime.EventsEmit(ctx, "waha:ws", state, srv.name)
+	})
 }
 
 func (a *App) call() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(a.ctx, 30*time.Second)
 }
 
-var errSessionName = errors.New("nome di account non valido: lettere, cifre, - e _")
+var (
+	errSessionName = errors.New("nome di account non valido: lettere, cifre, - e _")
+	errProfile     = errors.New("profilo sconosciuto")
+)
 
-// on è il client per l'account session.
-func (a *App) on(session string) (*waha.Client, error) {
-	if !waha.ValidSessionName(session) {
-		return nil, errSessionName
+// on è il client per l'account "profilo/sessione".
+func (a *App) on(account string) (*server, *waha.Client, error) {
+	profile, session := a.cfg.SplitAccount(account)
+	srv := a.server(profile)
+	if srv == nil {
+		return nil, nil, errProfile
 	}
-	return a.base.WithSession(session), nil
+	if !waha.ValidSessionName(session) {
+		return nil, nil, errSessionName
+	}
+	return srv, srv.base.WithSession(session), nil
 }
 
-// Sessions elenca gli account (sessioni) del server, anche quelli fermi.
-func (a *App) Sessions() ([]waha.SessionInfo, error) {
+// Profiles elenca i nomi dei profili, nell'ordine del config.
+func (a *App) Profiles() []string {
+	names := make([]string, len(a.profiles))
+	for i, s := range a.profiles {
+		names[i] = s.name
+	}
+	return names
+}
+
+// Account è una sessione WAHA con il profilo da cui viene.
+type Account struct {
+	ID      string `json:"id"` // "profilo/sessione"
+	Profile string `json:"profile"`
+	waha.SessionInfo
+}
+
+// ProfileSessions elenca gli account di un profilo, anche quelli fermi.
+// Il frontend la chiama per ogni profilo in parallelo: un server lento o giù
+// non fa aspettare gli account degli altri.
+func (a *App) ProfileSessions(profile string) ([]Account, error) {
+	srv := a.server(profile)
+	if srv == nil {
+		return nil, errProfile
+	}
 	ctx, cancel := a.call()
 	defer cancel()
-	return a.base.Sessions(ctx)
+	list, err := srv.base.Sessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Account, 0, len(list))
+	for _, s := range list {
+		out = append(out, Account{ID: config.AccountID(srv.name, s.Name), Profile: srv.name, SessionInfo: s})
+	}
+	return out, nil
 }
 
 // DefaultSession è l'account da aprire all'avvio: WAHA_SESSION se è
 // impostata, altrimenti l'ultimo scelto nel selettore, altrimenti il config.
 func (a *App) DefaultSession() string {
 	if !a.cfg.SessionFromEnv {
-		if last := config.LoadState().LastSession; waha.ValidSessionName(last) {
-			return last
+		if last := config.LoadState().LastSession; last != "" {
+			if _, _, err := a.on(last); err == nil {
+				return a.account(last)
+			}
 		}
 	}
-	return a.cfg.Session
+	return a.account(a.cfg.Session)
+}
+
+// account riscrive un identificativo nella forma completa "profilo/sessione".
+func (a *App) account(id string) string {
+	p, s := a.cfg.SplitAccount(id)
+	return config.AccountID(p, s)
 }
 
 // RememberSession salva l'account scelto, per riaprirlo al prossimo avvio.
-func (a *App) RememberSession(name string) error {
-	if !waha.ValidSessionName(name) {
-		return errSessionName
+func (a *App) RememberSession(account string) error {
+	if _, _, err := a.on(account); err != nil {
+		return err
 	}
 	st := config.LoadState()
-	if st.LastSession == name {
+	if st.LastSession == account {
 		return nil
 	}
-	st.LastSession = name
+	st.LastSession = account
 	return config.SaveState(st)
 }
 
-// CreateSession crea un nuovo account e lo avvia: subito dopo la sessione
+// CreateSession crea un nuovo account ("profilo/nome") e lo avvia: subito dopo la sessione
 // chiede il QR o il codice di abbinamento.
-func (a *App) CreateSession(name string) error {
-	c, err := a.on(strings.TrimSpace(name))
+func (a *App) CreateSession(account string) error {
+	_, c, err := a.on(strings.TrimSpace(account))
 	if err != nil {
 		return err
 	}
@@ -120,8 +207,8 @@ func (a *App) CreateSession(name string) error {
 }
 
 // Status restituisce lo stato della sessione scelta.
-func (a *App) Status(session string) (*waha.SessionInfo, error) {
-	c, err := a.on(session)
+func (a *App) Status(account string) (*waha.SessionInfo, error) {
+	_, c, err := a.on(account)
 	if err != nil {
 		return nil, err
 	}
@@ -131,8 +218,8 @@ func (a *App) Status(session string) (*waha.SessionInfo, error) {
 }
 
 // StartSession avvia la sessione scelta, creandola se sul server non c'è.
-func (a *App) StartSession(session string) error {
-	c, err := a.on(session)
+func (a *App) StartSession(account string) error {
+	_, c, err := a.on(account)
 	if err != nil {
 		return err
 	}
@@ -142,8 +229,8 @@ func (a *App) StartSession(session string) error {
 }
 
 // RequestCode chiede il codice da digitare sul telefono al posto del QR.
-func (a *App) RequestCode(session, phone string) (string, error) {
-	c, err := a.on(session)
+func (a *App) RequestCode(account, phone string) (string, error) {
+	_, c, err := a.on(account)
 	if err != nil {
 		return "", err
 	}
@@ -153,8 +240,8 @@ func (a *App) RequestCode(session, phone string) (string, error) {
 }
 
 // QR restituisce il QR di abbinamento come data URL.
-func (a *App) QR(session string) (string, error) {
-	c, err := a.on(session)
+func (a *App) QR(account string) (string, error) {
+	_, c, err := a.on(account)
 	if err != nil {
 		return "", err
 	}
@@ -171,8 +258,8 @@ func (a *App) QR(session string) (string, error) {
 }
 
 // Chats elenca le chat recenti.
-func (a *App) Chats(session string, limit int) ([]waha.ChatSummary, error) {
-	c, err := a.on(session)
+func (a *App) Chats(account string, limit int) ([]waha.ChatSummary, error) {
+	_, c, err := a.on(account)
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +269,8 @@ func (a *App) Chats(session string, limit int) ([]waha.ChatSummary, error) {
 }
 
 // Messages restituisce gli ultimi messaggi di una chat, dal più vecchio.
-func (a *App) Messages(session, chatID string, limit int) ([]waha.Message, error) {
-	c, err := a.on(session)
+func (a *App) Messages(account, chatID string, limit int) ([]waha.Message, error) {
+	srv, c, err := a.on(account)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +280,7 @@ func (a *App) Messages(session, chatID string, limit int) ([]waha.Message, error
 	if err != nil {
 		return nil, err
 	}
-	a.lids.PhoneMessages(ctx, c, msgs)
+	srv.lids.PhoneMessages(ctx, c, msgs)
 	// WAHA li dà dal più recente; la conversazione si legge dall'alto in basso.
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 		msgs[i], msgs[j] = msgs[j], msgs[i]
@@ -202,8 +289,8 @@ func (a *App) Messages(session, chatID string, limit int) ([]waha.Message, error
 }
 
 // SendText manda un messaggio.
-func (a *App) SendText(session, chatID, text string) (*waha.Message, error) {
-	c, err := a.on(session)
+func (a *App) SendText(account, chatID, text string) (*waha.Message, error) {
+	_, c, err := a.on(account)
 	if err != nil {
 		return nil, err
 	}
@@ -213,8 +300,8 @@ func (a *App) SendText(session, chatID, text string) (*waha.Message, error) {
 }
 
 // MarkSeen segna la chat come letta.
-func (a *App) MarkSeen(session, chatID string) error {
-	c, err := a.on(session)
+func (a *App) MarkSeen(account, chatID string) error {
+	_, c, err := a.on(account)
 	if err != nil {
 		return err
 	}
@@ -224,8 +311,8 @@ func (a *App) MarkSeen(session, chatID string) error {
 }
 
 // Typing accende o spegne "sta scrivendo...".
-func (a *App) Typing(session, chatID string, on bool) error {
-	c, err := a.on(session)
+func (a *App) Typing(account, chatID string, on bool) error {
+	_, c, err := a.on(account)
 	if err != nil {
 		return err
 	}
@@ -235,8 +322,8 @@ func (a *App) Typing(session, chatID string, on bool) error {
 }
 
 // SetPresence imposta "online" o "offline".
-func (a *App) SetPresence(session, presence string) error {
-	c, err := a.on(session)
+func (a *App) SetPresence(account, presence string) error {
+	_, c, err := a.on(account)
 	if err != nil {
 		return err
 	}
@@ -247,8 +334,5 @@ func (a *App) SetPresence(session, presence string) error {
 
 // Recording dice se gli eventi vengono salvati su file, e dove.
 func (a *App) Recording() string {
-	if a.rec == nil {
-		return ""
-	}
-	return a.rec.Dir
+	return a.cfg.RecordDir
 }

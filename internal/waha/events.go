@@ -46,8 +46,11 @@ func (c *Client) EventsURL(events ...string) (string, error) {
 	for _, e := range events {
 		q.Add("events", e)
 	}
-	// Il WebSocket del browser non manda header: WAHA accetta la chiave anche in query.
-	// Qui siamo in Go e potremmo usare l'header, ma la query funziona con tutte le versioni.
+	// Sul WebSocket WAHA legge la chiave solo dalla query (core/auth/WebSocketAuth.ts):
+	// l'header X-Api-Key, che vale per il REST, qui viene ignorato. La chiave
+	// finisce quindi nell'URL: WAHA la toglie dai suoi log, ma un reverse proxy
+	// davanti a WAHA può scriverla nei propri. Da parte nostra non deve mai
+	// comparire in log, barra di stato o errori: vedi Redact.
 	if c.APIKey != "" {
 		q.Set("x-api-key", c.APIKey)
 	}
@@ -76,8 +79,10 @@ func (c *Client) Listen(ctx context.Context, handle func(Event), onState func(st
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		onState("disconnected: " + errString(err))
-		slog.Warn("waha ws disconnected", "err", err, "retry_in", backoff)
+		// Gli errori di net/http riportano l'URL intero, chiave compresa.
+		msg := c.Redact(errString(err))
+		onState("disconnected: " + msg)
+		slog.Warn("waha ws disconnected", "err", msg, "retry_in", backoff)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -108,6 +113,18 @@ func (c *Client) listenOnce(ctx context.Context, wsURL string, handle func(Event
 		ev.Raw = json.RawMessage(data)
 		handle(ev)
 	}
+}
+
+// Redact toglie la chiave del client da un testo, sia così com'è sia
+// codificata per un URL.
+func (c *Client) Redact(s string) string {
+	if c.APIKey == "" {
+		return s
+	}
+	for _, k := range []string{url.QueryEscape(c.APIKey), url.PathEscape(c.APIKey), c.APIKey} {
+		s = strings.ReplaceAll(s, k, "***")
+	}
+	return s
 }
 
 func errString(err error) string {
