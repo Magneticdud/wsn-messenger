@@ -195,7 +195,22 @@ const STATUS_ICON = { WORKING: "🟢", SCAN_QR_CODE: "🔗", STARTING: "⏳", ST
 const NEW_ACCOUNT = "\u0000new";
 
 // loadSessions aggiorna l'elenco degli account; false se nessun server WAHA risponde.
-async function loadSessions() {
+// Le chiamate ravvicinate (es. una raffica di session.status) si accodano a
+// quella in corso: al massimo una richiesta in più, non una per evento.
+let sessionsLoading = null;
+let sessionsQueued = null;
+function loadSessions() {
+  if (!sessionsLoading) {
+    sessionsLoading = fetchSessions().finally(() => { sessionsLoading = null; });
+    return sessionsLoading;
+  }
+  if (!sessionsQueued) {
+    sessionsQueued = sessionsLoading.then(() => { sessionsQueued = null; return loadSessions(); });
+  }
+  return sessionsQueued;
+}
+
+async function fetchSessions() {
   let ok = true;
   try {
     const res = (await api.Sessions()) || {};
@@ -203,7 +218,13 @@ async function loadSessions() {
     state.down = res.down || {};
     const down = Object.keys(state.down);
     if (down.length) setStatus("⚠ non risponde: " + down.join(", "));
-  } catch (e) { fail("account", e); ok = false; }
+  } catch (e) {
+    // Nessun server ha risposto: nel menu restano tutti, segnati come giù.
+    state.sessions = [];
+    state.down = Object.fromEntries(state.profiles.map((p) => [p, "non risponde"]));
+    fail("account", e);
+    ok = false;
+  }
   renderAccounts();
   return ok;
 }
@@ -537,9 +558,12 @@ async function initAccount() {
     return;
   }
   if (!downNow && !state.sessions.some((s) => s.id === state.session)) {
-    const pick = state.sessions.find((s) => s.status === "WORKING") || state.sessions[0];
-    switchAccount(pick.id);
-    return;
+    // Si ripiega solo su un account dello stesso server: passare a un altro
+    // server dev'essere una scelta esplicita dal menu.
+    const { profile } = splitAccount(state.session);
+    const same = state.sessions.filter((s) => s.profile === profile);
+    const pick = same.find((s) => s.status === "WORKING") || same[0];
+    if (pick) { switchAccount(pick.id); return; }
   }
   renderAccounts();
   refreshSession();

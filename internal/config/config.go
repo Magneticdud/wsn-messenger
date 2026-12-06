@@ -101,10 +101,13 @@ func (c *Config) normalize() error {
 		if !profileName.MatchString(p.Name) {
 			return fmt.Errorf("profilo %d: nome %q non valido (lettere, cifre, - e _, al massimo 32)", i+1, p.Name)
 		}
-		if seen[p.Name] {
-			return fmt.Errorf("profilo %q ripetuto", p.Name)
+		// Il nome è anche la sottocartella delle registrazioni: su un disco
+		// che non distingue maiuscole "Casa" e "casa" finirebbero insieme.
+		key := strings.ToLower(p.Name)
+		if seen[key] {
+			return fmt.Errorf("profilo %q ripetuto (le maiuscole non contano)", p.Name)
 		}
-		seen[p.Name] = true
+		seen[key] = true
 		p.BaseURL = strings.TrimSpace(p.BaseURL)
 		if p.BaseURL == "" {
 			return fmt.Errorf("profilo %q: manca baseUrl", p.Name)

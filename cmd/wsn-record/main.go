@@ -27,7 +27,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "config:", err)
 		os.Exit(1)
 	}
-	dir := flag.String("dir", "", "cartella dove salvare gli eventi (default: recordDir del config, con più profili recordDir/<profilo>; altrimenti payloads)")
+	dir := flag.String("dir", "", "cartella dove salvare gli eventi (default: recordDir del config, altrimenti payloads; con più profili una sottocartella per profilo)")
 	defProfile, defSession := cfg.SplitAccount(cfg.Session)
 	profile := flag.String("profile", defProfile, "profilo del config (server WAHA) da registrare")
 	session := flag.String("session", defSession, "sessione WAHA (* per tutte), oppure profilo/sessione")
@@ -57,13 +57,14 @@ func main() {
 		os.Exit(2)
 	}
 	if *dir == "" {
+		// Come la GUI: con più profili ognuno ha la sua sottocartella, anche
+		// in payloads, così i server non si mescolano tra un avvio e l'altro.
 		*dir = "payloads"
 		if cfg.RecordDir != "" {
-			// Come la GUI: con più profili ognuno ha la sua sottocartella.
 			*dir = cfg.RecordDir
-			if len(cfg.Profiles) > 1 {
-				*dir = filepath.Join(cfg.RecordDir, p.Name)
-			}
+		}
+		if len(cfg.Profiles) > 1 {
+			*dir = filepath.Join(*dir, p.Name)
 		}
 	}
 	c := waha.New(p.BaseURL, p.APIKey, *session)
