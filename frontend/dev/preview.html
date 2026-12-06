@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- Anteprima nel browser, senza Wails né WAHA: finti binding con qualche chat.
+     Da lanciare con:  python3 -m http.server 8080 --directory frontend
+     poi aprire  http://localhost:8080/dev/preview.html  (con #apri o #apri,picker per aprire subito chat e picker) -->
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wsn messenger (anteprima)</title>
+  <link rel="stylesheet" href="../dist/style.css">
+</head>
+<body>
+  <script>
+    const now = Math.floor(Date.now() / 1000);
+    const peer = "393331234567@c.us", me = "390000000000@c.us";
+    const msgs = [
+      "Ciao :) come va? (L)",
+      "Bene :D grazie (Y) ;-) :P",
+      "Guarda http://example.org/:) e anche `codice :) (L)` ok",
+      "Voto 8) e f(Y) restano com'erano; (a) uno (b) due",
+      "```\nif (x) :)\n(Y)\n``` fine (n) :(",
+    ];
+    const sent = [];
+    const mk = (i, body, fromMe) => ({ id: "m" + i, from: fromMe ? me : peer, to: fromMe ? peer : me, fromMe, timestamp: now - 600 + i * 30, body });
+    window.go = { main: { App: {
+      Recording: async () => "", Profiles: async () => ["demo"], DefaultSession: async () => "demo/default",
+      ProfileSessions: async () => [{ id: "demo/default", name: "default", profile: "demo", status: "WORKING" }],
+      Status: async () => ({ name: "default", status: "WORKING", me: { id: me, pushName: "Io" }, engine: { engine: "GOWS" } }),
+      Chats: async () => [{ id: peer, name: "Mario", picture: "", lastMessage: mk(4, msgs[1], false) }],
+      Messages: async () => msgs.map((b, i) => mk(i, b, i % 2 === 1)),
+      SendText: async (s, c, t) => { sent.push(t); console.info("inviato (testo grezzo):", JSON.stringify(t)); return { id: "s" + sent.length, from: me, to: c, fromMe: true, timestamp: Math.floor(Date.now() / 1000), body: t }; },
+      MarkSeen: async () => {}, Typing: async () => {}, SetPresence: async () => {}, RememberSession: async () => {},
+      StartSession: async () => {}, CreateSession: async () => {}, QR: async () => "", RequestCode: async () => "",
+    } } };
+    window.runtime = { EventsOn() {} };
+  </script>
+  <script>
+    // Il corpo di index.html, senza i suoi <script> e il suo CSS.
+    fetch("../dist/index.html").then((r) => r.text()).then((h) => {
+      const d = new DOMParser().parseFromString(h, "text/html");
+      d.querySelectorAll("script").forEach((n) => n.remove());
+      document.body.innerHTML = d.body.innerHTML;
+      for (const src of ["../dist/logic.js", "../dist/app.js"]) {
+        const s = document.createElement("script"); s.src = src; s.async = false; document.body.append(s);
+        if (src.endsWith("app.js")) s.onload = () => {
+          window.dispatchEvent(new Event("DOMContentLoaded"));
+          // #apri apre la chat, #picker apre anche il picker (utile per gli screenshot)
+          if (location.hash.includes("apri")) setTimeout(() => document.querySelector("#chats li")?.click(), 300);
+          if (location.hash.includes("picker")) setTimeout(() => document.getElementById("emoticons")?.click(), 600);
+        }
+      }
+    });
+  </script>
+</body>
+</html>

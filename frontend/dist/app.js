@@ -28,7 +28,7 @@ const state = {
 // ---------- utilità ----------
 
 // isGroup, chatOf, claimMessage, bumpChatList: logica pura in logic.js (testata con node --test).
-const { isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = window.WsnLogic;
+const { convertEmoticons, PICKER_EMOJI, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = window.WsnLogic;
 
 const label = (id) => accountLabel(id, state.profiles.length);
 
@@ -44,7 +44,7 @@ function fmtTime(sec) {
 function preview(m) {
   if (!m) return "";
   if (m.hasMedia && !m.body) return "📎 allegato";
-  return (m.fromMe ? "Tu: " : "") + (m.body || "");
+  return (m.fromMe ? "Tu: " : "") + convertEmoticons(m.body);
 }
 
 function setStatus(text) { $("statusbar").textContent = text; }
@@ -127,7 +127,7 @@ function appendMsg(m) {
     media.textContent = "📎 allegato" + (m.body ? " — " : "");
     body.append(media);
   }
-  body.append(m.body || "");
+  body.append(convertEmoticons(m.body)); // solo per mostrarlo: il testo inviato non cambia
   div.append(hdr, body);
   log.append(div);
   if (stick || m.fromMe) log.scrollTop = log.scrollHeight;
@@ -158,6 +158,7 @@ async function openChat(id) {
   saveDraft();
   state.current = id;
   const k = draftKey(state.session, id);
+  closePicker();
   $("text").value = state.drafts.get(k) || "";
   state.drafts.delete(k);
   state.unread.delete(id);
@@ -201,6 +202,43 @@ async function send(ev) {
     else keepDraft(session, chat, text);
     fail(`invio a ${nameOf(chat)} (${label(session)})`, e);
   }
+}
+
+// ---------- picker delle emoticon ----------
+
+function closePicker() {
+  $("picker").classList.add("hidden");
+  $("emoticons").setAttribute("aria-expanded", "false");
+}
+
+function buildPicker() {
+  const grid = $("picker");
+  for (const e of PICKER_EMOJI) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "emoji";
+    b.textContent = e;
+    // mousedown: il campo di testo non perde il cursore
+    b.addEventListener("mousedown", (ev) => ev.preventDefault());
+    b.addEventListener("click", () => {
+      const ta = $("text");
+      const r = insertAt(ta.value, ta.selectionStart, ta.selectionEnd, e);
+      ta.value = r.text;
+      ta.setSelectionRange(r.caret, r.caret);
+      ta.focus();
+      onKey();
+      closePicker();
+    });
+    grid.append(b);
+  }
+  $("emoticons").addEventListener("click", () => {
+    const open = $("picker").classList.toggle("hidden") === false;
+    $("emoticons").setAttribute("aria-expanded", String(open));
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!e.target.closest("#picker, #emoticons")) closePicker();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
 }
 
 // "sta scrivendo..." verso l'altro: acceso alla prima battuta, spento dopo 4 s di pausa.
@@ -526,6 +564,7 @@ function onEvent(name, session, p) {
 // ---------- avvio ----------
 
 window.addEventListener("DOMContentLoaded", async () => {
+  buildPicker();
   $("compose").addEventListener("submit", send);
   $("text").addEventListener("input", onKey);
   $("text").addEventListener("keydown", (e) => {

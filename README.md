@@ -165,6 +165,16 @@ alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
 *➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
 lettere senza accenti, cifre, `-` e `_`.
 
+**Emoticon.** Nella conversazione le emoticon di MSN (`:)`, `:D`, `;)`, `(L)`,
+`(Y)`, `8-)` e simili, anche in minuscolo) si vedono come emoji, ma solo a
+schermo: il testo inviato e quello che vede l'altro restano come scritti. Non si
+convertono dentro gli indirizzi web, dentro il codice (tra apici inversi) né
+attaccate a lettere o cifre. Il bottone 😊 sopra il campo di testo apre il picker:
+l'emoji scelta entra nel messaggio, e quella sì viene inviata.
+Per provare l'interfaccia senza WAHA né Wails:
+`python3 -m http.server 8080 --directory frontend` e aprire
+`http://localhost:8080/dev/preview.html#apri,picker` (finti dati, solo sviluppo).
+
 **Collegare un telefono.** Quando l'account non è collegato si apre la finestra
 di accesso. Se la sessione è ferma, o non esiste ancora sul server, c'è il bottone
 per avviarla o crearla. Poi ci sono due modi:
