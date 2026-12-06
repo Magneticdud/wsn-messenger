@@ -165,12 +165,20 @@ alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
 *➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
 lettere senza accenti, cifre, `-` e `_`.
 
-**Emoticon.** Nella conversazione le emoticon di MSN (`:)`, `:D`, `;)`, `(L)`,
-`(Y)`, `8-)` e simili, anche in minuscolo) si vedono come emoji, ma solo a
-schermo: il testo inviato e quello che vede l'altro restano come scritti. Non si
-convertono dentro gli indirizzi web, dentro il codice (tra apici inversi) né
-attaccate a lettere o cifre. Il bottone 😊 sopra il campo di testo apre il picker:
-l'emoji scelta entra nel messaggio, e quella sì viene inviata.
+**Emoticon.** Le emoji si vedono con le emoticon originali di Windows Live
+Messenger (`frontend/dist/emoticons`, da
+[bernzrdo/msn-emoticons](https://github.com/bernzrdo/msn-emoticons); le immagini
+sono di Microsoft). Un 😇 o un 👍 mandato da WhatsApp si vede come in MSN; le emoji
+senza un'emoticon MSN, e quelle con tono della pelle o in sequenza (❤️‍🔥),
+restano emoji. Anche poche scorciatoie scritte a mano si vedono come emoticon:
+`:)`, `:D`, `;)`, `:P`, `:(`, `:O`, `:|`, `:S`, `:$`, `:@`, `:'(` (anche con il
+naso `-`), `(L)` e `(Y)`, in maiuscolo o minuscolo. Non si convertono dentro gli
+indirizzi web, dentro il codice (tra apici inversi) né attaccate a lettere o cifre.
+Tutto questo vale solo a schermo: il testo inviato resta come scritto, e copiando
+dalla conversazione si ottengono le emoji. Il bottone con la faccina sopra il campo
+di testo apre il picker: l'emoticon scelta entra nel messaggio come emoji, che
+l'altro vede normalmente. Le emoticon animate restano ferme se il sistema chiede
+meno animazioni.
 Per provare l'interfaccia senza WAHA né Wails:
 `python3 -m http.server 8080 --directory frontend` e aprire
 `http://localhost:8080/dev/preview.html#apri,picker` (finti dati, solo sviluppo).

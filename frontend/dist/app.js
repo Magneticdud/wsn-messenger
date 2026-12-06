@@ -28,7 +28,7 @@ const state = {
 // ---------- utilità ----------
 
 // isGroup, chatOf, claimMessage, bumpChatList: logica pura in logic.js (testata con node --test).
-const { convertEmoticons, PICKER_EMOJI, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = window.WsnLogic;
+const { convertEmoticons, emoticonParts, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = window.WsnLogic;
 
 const label = (id) => accountLabel(id, state.profiles.length);
 
@@ -44,7 +44,51 @@ function fmtTime(sec) {
 function preview(m) {
   if (!m) return "";
   if (m.hasMedia && !m.body) return "📎 allegato";
-  return (m.fromMe ? "Tu: " : "") + convertEmoticons(m.body);
+  return (m.fromMe ? "Tu: " : "") + m.body;
+}
+
+// ---------- emoticon MSN ----------
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// emoticonImg: l'immagine MSN di un'emoticon. L'alt è l'emoji, così il testo
+// copiato (vedi "copy" all'avvio) e gli screen reader restano quelli veri.
+function emoticonImg(e) {
+  const img = document.createElement("img");
+  img.className = "emo";
+  img.src = "emoticons/" + e.file + (e.animated && reducedMotion.matches ? "-static" : "") + ".png";
+  img.alt = e.emoji;
+  img.title = e.name;
+  img.width = img.height = 19;
+  img.draggable = false;
+  return img;
+}
+
+// appendText: aggiunge a `el` il testo di un messaggio così come si mostra:
+// scorciatoie convertite ed emoji disegnate con le emoticon MSN. Solo nodi di
+// testo e <img> creati qui: il testo non passa mai da innerHTML.
+function appendText(el, text) {
+  for (const p of emoticonParts(convertEmoticons(text))) el.append(typeof p === "string" ? p : emoticonImg(p));
+}
+
+// Copiando dalla conversazione o dalla lista, le emoticon tornano emoji.
+function copyWithEmoji(e) {
+  const a = document.activeElement;
+  if (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) return;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+  const frag = sel.getRangeAt(0).cloneContents();
+  const imgs = frag.querySelectorAll("img.emo");
+  if (!imgs.length) return;
+  for (const img of imgs) img.replaceWith(img.alt);
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;left:-9999px;white-space:pre-wrap";
+  box.append(frag);
+  document.body.append(box);
+  const text = box.innerText;
+  box.remove();
+  e.clipboardData.setData("text/plain", text);
+  e.preventDefault();
 }
 
 function setStatus(text) { $("statusbar").textContent = text; }
@@ -72,7 +116,7 @@ function renderChats() {
     name.textContent = c.name || displayId(c.id);
     const last = document.createElement("div");
     last.className = "last";
-    last.textContent = preview(c.lastMessage);
+    appendText(last, preview(c.lastMessage));
     who.append(name, last);
     li.append(dot, who);
     li.addEventListener("dblclick", () => openChat(c.id));
@@ -127,7 +171,7 @@ function appendMsg(m) {
     media.textContent = "📎 allegato" + (m.body ? " — " : "");
     body.append(media);
   }
-  body.append(convertEmoticons(m.body)); // solo per mostrarlo: il testo inviato non cambia
+  appendText(body, m.body); // solo per mostrarlo: il testo inviato non cambia
   div.append(hdr, body);
   log.append(div);
   if (stick || m.fromMe) log.scrollTop = log.scrollHeight;
@@ -213,11 +257,16 @@ function closePicker() {
 
 function buildPicker() {
   const grid = $("picker");
-  for (const e of PICKER_EMOJI) {
+  for (const p of PICKER) {
+    const e = p.emoji;
     const b = document.createElement("button");
     b.type = "button";
     b.className = "emoji";
-    b.textContent = e;
+    b.title = p.name;
+    b.setAttribute("aria-label", p.name);
+    const img = emoticonImg(p);
+    img.alt = "";
+    b.append(img);
     // mousedown: il campo di testo non perde il cursore
     b.addEventListener("mousedown", (ev) => ev.preventDefault());
     b.addEventListener("click", () => {
@@ -565,6 +614,7 @@ function onEvent(name, session, p) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   buildPicker();
+  document.addEventListener("copy", copyWithEmoji);
   $("compose").addEventListener("submit", send);
   $("text").addEventListener("input", onKey);
   $("text").addEventListener("keydown", (e) => {

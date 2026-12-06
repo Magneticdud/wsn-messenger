@@ -142,13 +142,17 @@ body {
 .tool { border: 1px solid transparent; background: transparent; border-radius: 3px; padding: 1px 5px; font-size: 14px; }
 .tool:hover:not(:disabled) { border-color: var(--line); background: #fff; }
 .picker {
-  position: absolute; left: 6px; bottom: 100%; z-index: 5; width: 232px; padding: 4px;
-  display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;
+  position: absolute; left: 6px; bottom: 100%; z-index: 5; padding: 4px; max-height: 60vh; overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fill, 27px); gap: 1px; width: min(292px, calc(100% - 12px)); box-sizing: border-box;
   border: 1px solid var(--line); border-radius: 4px; background: linear-gradient(180deg, #fff, #eaf5ff);
   box-shadow: 0 2px 8px rgba(14,60,116,.3);
 }
 .picker.hidden { display: none; }
-.emoji { border: 1px solid transparent; background: transparent; border-radius: 3px; padding: 2px 0; font-size: 18px; line-height: 1.2; }
+.emoji { border: 1px solid transparent; background: transparent; border-radius: 3px; padding: 3px 0; line-height: 0; }
+.emoji img { width: 19px; height: 19px; }
+/* emoticon MSN nel testo: 19x19 come nell'originale, sulla riga del testo */
+.emo { width: 19px; height: 19px; vertical-align: -5px; }
+.last .emo { width: 16px; height: 16px; vertical-align: -3px; }
 .emoji:hover { border-color: var(--line); background: #fff; }
 .compose-row { display: flex; gap: 6px; }
 .compose textarea {

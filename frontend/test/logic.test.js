@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { convertEmoticons, EMOTICONS, PICKER_EMOJI, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = require("../dist/logic.js");
+const { convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = require("../dist/logic.js");
 
 const inMsg = (id, from, extra = {}) => ({ id, from, to: "me@c.us", fromMe: false, timestamp: 1, ...extra });
 const outMsg = (id, to, extra = {}) => ({ id, from: "me@c.us", to, fromMe: true, timestamp: 1, ...extra });
@@ -135,7 +135,7 @@ test("convertEmoticons: emoticon base", () => {
   assert.equal(convertEmoticons(":-) :D ;) :( :P"), "🙂 😃 😉 🙁 😛");
   assert.equal(convertEmoticons("(L) e (Y)"), "❤️ e 👍");
   assert.equal(convertEmoticons("bravo (Y)!"), "bravo 👍!");
-  assert.equal(convertEmoticons("8-) :'("), "😎 😢");
+  assert.equal(convertEmoticons(":'("), "😢");
 });
 
 test("convertEmoticons: maiuscole e minuscole come in MSN", () => {
@@ -156,7 +156,7 @@ test("convertEmoticons: codice non toccato", () => {
 });
 
 test("convertEmoticons: niente falsi positivi nel testo normale", () => {
-  for (const t of ["voto 8) ottimo", "(a) uno (b) due", "f(Y)", "ore 10:D", "Re:Pizza", "(c) 2026", "nota (*)", "a(L)b", ":Dopo", "(1)"]) {
+  for (const t of ["voto 8) ottimo", "(a) uno (b) due", "f(Y)", "ore 10:D", "Re:Pizza", "(c) 2026", "nota (*)", "a(L)b", ":Dopo", "(1)", "nota (6)", "lettera (f) e (h)", "(K) (W) (U) (N)", "8-)"]) {
     assert.equal(convertEmoticons(t), t, t);
   }
 });
@@ -172,10 +172,54 @@ test("convertEmoticons non modifica il testo di partenza (quello inviato)", () =
   assert.equal(sent, "ciao :) (L)");
 });
 
-test("picker: emoji senza doppioni; insertAt inserisce al cursore o sostituisce la selezione", () => {
-  assert.equal(new Set(PICKER_EMOJI).size, PICKER_EMOJI.length);
-  assert.ok(EMOTICONS.length > 10);
+test("picker: una voce per emoticon, emoji senza doppioni; insertAt inserisce al cursore o sostituisce la selezione", () => {
+  assert.equal(PICKER.length, EMOTICONS.length);
+  assert.equal(new Set(PICKER.map((p) => p.emoji)).size, PICKER.length);
   assert.deepEqual(insertAt("ab", 1, 1, "🙂"), { text: "a🙂b", caret: 3 });
   assert.deepEqual(insertAt("abc", 1, 3, "x"), { text: "ax", caret: 2 });
   assert.deepEqual(insertAt("ab", 9, 99, "x"), { text: "abx", caret: 3 });
+});
+
+test("emoticon MSN: ogni emoji disegna una sola emoticon, ogni file esiste", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = path.join(__dirname, "../dist/emoticons");
+  const seen = new Map();
+  for (const e of EMOTICONS) {
+    assert.ok(fs.existsSync(path.join(dir, e.file + ".png")), e.file);
+    if (e.animated) assert.ok(fs.existsSync(path.join(dir, e.file + "-static.png")), e.file + "-static");
+    for (const em of e.emoji) {
+      const k = em.replace(/\uFE0F/g, "");
+      assert.ok(!seen.has(k), `${em} sia in ${seen.get(k)} sia in ${e.file}`);
+      seen.set(k, e.file);
+    }
+  }
+  // ogni scorciatoia diventa un'emoji che ha la sua emoticon
+  for (const [k, em] of SHORTCUTS) assert.equal(typeof emoticonParts(em)[0], "object", k);
+});
+
+const files = (text) => emoticonParts(text).map((p) => (typeof p === "string" ? p : `[${p.file}]`)).join("");
+
+test("emoticonParts: emoji Unicode disegnate con le emoticon MSN", () => {
+  assert.equal(files("ciao 😇 e 😈!"), "ciao [angel] e [devil]!");
+  assert.equal(files("😀😃"), "[open-mouthed-smile][open-mouthed-smile]");
+  assert.deepEqual(emoticonParts("🎂")[0], { emoji: "🎂", file: "birthday-cake", name: "Torta", animated: true });
+});
+
+test("emoticonParts: con e senza selettore di variante", () => {
+  assert.equal(files("❤️ ❤ ☀️ ☀"), "[red-heart] [red-heart] [sun] [sun]");
+  // l'emoji tiene il suo selettore, così l'alt e la copia sono quelli ricevuti
+  assert.equal(emoticonParts("❤️")[0].emoji, "❤️");
+});
+
+test("emoticonParts: sequenze più lunghe e emoji senza emoticon restano come sono", () => {
+  for (const t of ["👍🏽", "❤️‍🔥", "👨‍👩‍👦", "#️⃣", "🦄", "testo senza emoji", "✋🏻"]) {
+    assert.equal(files(t), t, t);
+  }
+  assert.equal(files("👍🏽👍"), "👍🏽[thumbs-up]");
+});
+
+test("emoticonParts: vuoto e non stringhe", () => {
+  assert.deepEqual(emoticonParts(""), []);
+  assert.deepEqual(emoticonParts(undefined), []);
 });

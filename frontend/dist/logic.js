@@ -72,11 +72,97 @@
 
   // ---------- emoticon MSN ----------
 
-  // Le emoticon classiche di MSN e la loro emoji. Si convertono solo nel testo
-  // mostrato: il testo inviato resta quello scritto. Scelte per evitare falsi
-  // positivi: "8)" da solo non c'è (solo "8-)"), e mancano le lettere che nei
-  // testi normali sono elenchi o note: "(a)", "(b)", "(c)", "(d)", "(i)", "(p)", "(*)".
+  // Le emoticon originali di Windows Live Messenger (PNG 19x19 in dist/emoticons,
+  // da github.com/bernzrdo/msn-emoticons). Ognuna ha le emoji Unicode che la
+  // disegnano: la prima è quella che il picker inserisce e che riceve l'altro,
+  // le altre sono sinonimi mostrati con la stessa immagine. Le animate sono APNG,
+  // con accanto la versione "-static" (per chi riduce le animazioni).
+  // [file, nome, emoji, animata]
   const EMOTICONS = [
+    ["smile", "Sorriso", ["🙂", "😊", "☺️"]],
+    ["open-mouthed-smile", "Sorriso a bocca aperta", ["😃", "😀", "😄"]],
+    ["winking-smile", "Occhiolino", ["😉"], true],
+    ["surprised-smile", "Sorpreso", ["😮", "😲"]],
+    ["smile-with-tongue-out", "Linguaccia", ["😛"]],
+    ["hot-smile", "Sorriso figo", ["😎"]],
+    ["angry-smile", "Arrabbiato", ["😠", "😡"]],
+    ["embarrassed-smile", "Imbarazzato", ["😳"]],
+    ["confused-smile", "Confuso", ["😕"]],
+    ["sad-smile", "Triste", ["🙁", "☹️"]],
+    ["crying-face", "Pianto", ["😢", "😭"], true],
+    ["disappointed-smile", "Deluso", ["😐", "😑"]],
+    ["devil", "Diavolo", ["😈"]],
+    ["angel", "Angelo", ["😇"]],
+    ["red-heart", "Cuore", ["❤️", "♥️"]],
+    ["broken-heart", "Cuore spezzato", ["💔"]],
+    ["messenger", "Messenger", ["👥"]],
+    ["cat-face", "Gatto", ["😺", "🐱"]],
+    ["dog-face", "Cane", ["🐶"]],
+    ["sleeping-half-moon", "Luna", ["🌜", "🌙"]],
+    ["star", "Stella", ["⭐", "🌟"]],
+    ["filmstrip", "Pellicola", ["🎞️"]],
+    ["note", "Nota musicale", ["🎵", "🎶"]],
+    ["e-mail", "E-mail", ["✉️", "📧"]],
+    ["red-rose", "Rosa", ["🌹"]],
+    ["wilted-rose", "Rosa appassita", ["🥀"]],
+    ["clock", "Orologio", ["🕑", "⏰"]],
+    ["red-lips", "Bacio", ["💋", "👄"]],
+    ["gift-with-a-bow", "Regalo", ["🎁"]],
+    ["birthday-cake", "Torta", ["🎂"], true],
+    ["camera", "Macchina fotografica", ["📷", "📸"]],
+    ["light-bulb", "Lampadina", ["💡"]],
+    ["coffee-cup", "Caffè", ["☕"]],
+    ["telephone-receiver", "Telefono", ["📞"]],
+    ["left-hug", "Abbraccio", ["🫂"]],
+    ["beer-mug", "Birra", ["🍺", "🍻"]],
+    ["martini-glass", "Martini", ["🍸"]],
+    ["boy", "Ragazzo", ["👦"]],
+    ["girl", "Ragazza", ["👧"]],
+    ["thumbs-up", "Pollice su", ["👍"]],
+    ["thumbs-down", "Pollice giù", ["👎"]],
+    ["vampire-bat", "Pipistrello", ["🦇"], true],
+    ["goat", "Capra", ["🐐"]],
+    ["sun", "Sole", ["☀️"]],
+    ["rainbow", "Arcobaleno", ["🌈"]],
+    ["dont-tell-anyone-smile", "Acqua in bocca", ["🤐"]],
+    ["baring-teeth-smile", "Denti stretti", ["😬"]],
+    ["nerd-smile", "Secchione", ["🤓"]],
+    ["sarcastic-smile", "Sarcastico", ["🤨"]],
+    ["secret-telling-smile", "Segreto", ["🤫"]],
+    ["sick-smile", "Malato", ["🤢"]],
+    ["snail", "Lumaca", ["🐌"]],
+    ["turtle", "Tartaruga", ["🐢"]],
+    ["plate", "Piatto", ["🍽️"]],
+    ["bowl", "Ciotola", ["🥣"]],
+    ["pizza", "Pizza", ["🍕"]],
+    ["soccer-ball", "Pallone", ["⚽"]],
+    ["auto", "Auto", ["🚗"]],
+    ["airplane", "Aereo", ["✈️"]],
+    ["umbrella", "Ombrello", ["☂️", "☔"]],
+    ["island-with-a-palm-tree", "Isola", ["🏝️"]],
+    ["computer", "Computer", ["🖥️", "💻"]],
+    ["mobile-phone", "Cellulare", ["📱"]],
+    ["storm-cloud", "Pioggia", ["🌧️"]],
+    ["high-five", "Batti cinque", ["✋"]],
+    ["money", "Soldi", ["💰", "🪙"]],
+    ["black-sheep", "Pecora nera", ["🐑"]],
+    ["i-dont-know-smile", "Boh", ["🤷"], true],
+    ["thinking-smile", "Pensieroso", ["🤔"], true],
+    ["lightning", "Fulmine", ["⚡", "🌩️"], true],
+    ["party-smile", "Festa", ["🥳"], true],
+    ["eye-rolling-smile", "Occhi al cielo", ["🙄"], true],
+    ["sleepy-smile", "Sonno", ["😴", "🥱"], true],
+    ["bunny", "Coniglio", ["🐰"]],
+    ["unused-headphones", "Cuffie", ["🎧"]],
+    ["unused-fingers-crossed", "Dita incrociate", ["🤞"]],
+    ["unused-xbox", "Videogioco", ["🎮"]],
+  ].map(([file, name, emoji, animated = false]) => ({ file, name, emoji, animated }));
+
+  // Le scorciatoie scritte a mano che diventano emoji. Solo quelle che si usano
+  // ancora fuori da MSN: le altre ("(6)", "(F)", "(H)"...) nei messaggi di
+  // WhatsApp sono quasi sempre note o elenchi, non emoticon. Le altre emoticon
+  // si scelgono dal picker.
+  const SHORTCUTS = [
     [":)", "🙂"], [":-)", "🙂"],
     [":D", "😃"], [":-D", "😃"],
     [":(", "🙁"], [":-(", "🙁"],
@@ -88,32 +174,58 @@
     [":$", "😳"], [":-$", "😳"],
     [":@", "😠"], [":-@", "😠"],
     [":'(", "😢"],
-    ["8-)", "😎"],
-    ["(L)", "❤️"], ["(U)", "💔"],
-    ["(Y)", "👍"], ["(N)", "👎"],
-    ["(K)", "💋"], ["(F)", "🌹"], ["(W)", "🥀"],
-    ["(H)", "😎"], ["(6)", "😈"],
+    ["(L)", "❤️"], ["(Y)", "👍"],
   ];
-  const EMOTICON_MAP = new Map(EMOTICONS.map(([k, v]) => [k.toUpperCase(), v]));
+  const SHORTCUT_MAP = new Map(SHORTCUTS.map(([k, v]) => [k.toUpperCase(), v]));
 
   const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // Prima i protetti (blocchi e frammenti di codice, indirizzi web): si lasciano
-  // com'erano. Poi le emoticon, non attaccate a lettere o cifre ("f(Y)", "10:D").
-  const EMOTICON_RE = new RegExp(
+  // com'erano. Poi le scorciatoie, non attaccate a lettere o cifre ("f(Y)", "10:D").
+  const SHORTCUT_RE = new RegExp(
     "```[\\s\\S]*?```|`[^`\\n]*`|(?:https?:\\/\\/|www\\.)\\S+|" +
       "(?<![\\p{L}\\p{N}])(" +
-      [...EMOTICON_MAP.keys()].sort((a, b) => b.length - a.length).map(reEscape).join("|") +
+      [...SHORTCUT_MAP.keys()].sort((a, b) => b.length - a.length).map(reEscape).join("|") +
       ")(?![\\p{L}\\p{N}])",
     "giu"
   );
 
-  // convertEmoticons: il testo con le emoticon sostituite da emoji (solo per mostrarlo).
+  // convertEmoticons: il testo con le scorciatoie sostituite da emoji (solo per mostrarlo).
   function convertEmoticons(text) {
-    return String(text || "").replace(EMOTICON_RE, (all, emo) => (emo ? EMOTICON_MAP.get(emo.toUpperCase()) : all));
+    return String(text || "").replace(SHORTCUT_RE, (all, emo) => (emo ? SHORTCUT_MAP.get(emo.toUpperCase()) : all));
   }
 
-  // Emoji del picker, nell'ordine di MSN: una per emoticon, senza doppioni.
-  const PICKER_EMOJI = [...new Set(EMOTICONS.map(([, e]) => e)), "🎂", "☕", "🍺", "🎁", "🌟"];
+  // Emoji -> emoticon. Il selettore di variante U+FE0F è facoltativo: "❤" e "❤️"
+  // sono lo stesso cuore.
+  const noVS = (s) => s.replace(/\uFE0F/g, "");
+  const BY_EMOJI = new Map();
+  for (const e of EMOTICONS) for (const em of e.emoji) BY_EMOJI.set(noVS(em), e);
+  // Un'emoji fa parte di una sequenza più lunga (tono della pelle, ZWJ come
+  // "❤️‍🔥", tasto "#️⃣") se le sta attaccato uno di questi: allora resta emoji.
+  const EMOJI_RE = new RegExp(
+    "(?<!\\u200D)(" +
+      [...BY_EMOJI.keys()].sort((a, b) => b.length - a.length).map(reEscape).join("|") +
+      ")\\uFE0F?(?![\\uFE0F\\u200D\\u20E3\\u{1F3FB}-\\u{1F3FF}])",
+    "gu"
+  );
+
+  // emoticonParts: il testo diviso in pezzi: stringhe e, al posto di ogni
+  // emoji che ha un'emoticon MSN, { emoji, file, name, animated }.
+  function emoticonParts(text) {
+    const s = String(text || "");
+    const out = [];
+    let last = 0;
+    for (const m of s.matchAll(EMOJI_RE)) {
+      if (m.index > last) out.push(s.slice(last, m.index));
+      const e = BY_EMOJI.get(m[1]);
+      out.push({ emoji: m[0], file: e.file, name: e.name, animated: e.animated });
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push(s.slice(last));
+    return out;
+  }
+
+  // Il picker: un'emoticon per voce, nell'ordine di MSN; inserisce la prima emoji.
+  const PICKER = EMOTICONS.map((e) => ({ emoji: e.emoji[0], file: e.file, name: e.name, animated: e.animated }));
 
   // insertAt: inserisce `ins` nel testo al posto della selezione [start, end);
   // dà il nuovo testo e la posizione del cursore dopo l'inserimento.
@@ -123,5 +235,5 @@
     return { text: text.slice(0, s) + ins + text.slice(e), caret: s + ins.length };
   }
 
-  return { convertEmoticons, EMOTICONS, PICKER_EMOJI, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel };
+  return { convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel };
 });
