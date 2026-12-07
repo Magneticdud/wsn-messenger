@@ -1,0 +1,90 @@
+name: Release
+
+# Build complete con Wails solo per le release: a ogni tag v* oppure a mano
+# (Actions → Release → Run workflow) per provare una build senza pubblicarla.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Versione della CLI di Wails: deve coincidere con github.com/wailsapp/wails/v2 in go.mod.
+  WAILS_VERSION: v2.17.1
+
+jobs:
+  checks:
+    name: Controlli
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: checks
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+            # Ubuntu 24.04 ha solo webkit2gtk-4.1; Wails v2 usa la 4.0 salvo con questo tag.
+            wails_flags: -tags webkit2_41
+            asset: wsn-linux-amd64
+          - name: Windows
+            os: windows-latest
+            wails_flags: ""
+            asset: wsn-windows-amd64
+          - name: macOS
+            os: macos-latest
+            wails_flags: ""
+            asset: wsn-macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Librerie di sviluppo GTK e WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: CLI di Wails
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+      # Il frontend è JS già pronto in frontend/dist, senza npm: -s salta la sua build.
+      # build/appicon.png manca ancora (#41): Wails usa l'icona predefinita.
+      - name: wails build
+        run: wails build -s -clean ${{ matrix.wails_flags }}
+      - name: Pacchetto zip
+        shell: bash
+        working-directory: build/bin
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "../../${{ matrix.asset }}.zip" .
+          else
+            zip -ry "../../${{ matrix.asset }}.zip" .
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}.zip
+          retention-days: 7
+
+  release:
+    name: Pubblica la release
+    # Solo il push del tag pubblica: un lancio manuale, anche su un tag, compila e basta.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Crea la release con i pacchetti
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --generate-notes
