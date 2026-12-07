@@ -12,10 +12,6 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # Versione della CLI di Wails: deve coincidere con github.com/wailsapp/wails/v2 in go.mod.
-  WAILS_VERSION: v2.17.1
-
 jobs:
   go:
     name: Go (fmt, vet, test)
@@ -41,6 +37,10 @@ jobs:
         run: go vet -tags webkit2_41 ./...
       - name: go test
         run: go test -tags webkit2_41 ./...
+      # La GUI su Windows compila senza cgo: controllo gratuito anche da Linux.
+      # Le build complete con Wails girano solo in release.yml.
+      - name: compila per Windows
+        run: GOOS=windows go build -o /dev/null .
 
   python:
     name: Python (scripts/tests)
@@ -63,38 +63,3 @@ jobs:
           node-version: "22"
       - name: node --test
         run: node --test frontend/test/*.test.js
-
-  build:
-    name: Build ${{ matrix.name }}
-    needs: [go, python, frontend]
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            os: ubuntu-24.04
-            # Ubuntu 24.04 ha solo webkit2gtk-4.1; Wails v2 usa la 4.0 salvo con questo tag.
-            wails_flags: -tags webkit2_41
-          - name: Windows
-            os: windows-latest
-            wails_flags: ""
-          - name: macOS
-            os: macos-latest
-            wails_flags: ""
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Librerie di sviluppo GTK e WebKitGTK
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
-      - name: CLI di Wails
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
-      # Il frontend è JS già pronto in frontend/dist, senza npm: -s salta la sua build.
-      # build/appicon.png manca ancora (#41): Wails usa l'icona predefinita.
-      - name: wails build
-        run: wails build -s -clean ${{ matrix.wails_flags }}

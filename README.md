@@ -257,8 +257,11 @@ node --test frontend/test/*.test.js   # logica del frontend (frontend/dist/logic
 ```
 
 La CI (`.github/workflows/ci.yml`, a ogni push su `main` e a ogni pull request)
-esegue `gofmt`, `go vet`, `go test`, i test Python e i test Node del frontend, poi `wails build -s` su
-Linux, Windows e macOS. Su Linux usa Ubuntu 24.04 con `-tags webkit2_41`
+esegue `gofmt`, `go vet`, `go test`, i test Python e i test Node del frontend, e
+compila per Windows da Linux (`GOOS=windows go build`). Le build complete con
+`wails build -s` su Linux, Windows e macOS stanno in `.github/workflows/release.yml`:
+partono a ogni tag `v*`, che pubblica una release con i tre zip, oppure a mano da
+Actions → Release → Run workflow. Su Linux usa Ubuntu 24.04 con `-tags webkit2_41`
 (WebKitGTK 4.1); in locale, se hai solo la 4.1, aggiungi lo stesso tag.
 
 ## Licenza
