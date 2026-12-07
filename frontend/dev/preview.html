@@ -7,7 +7,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>wsn messenger (anteprima)</title>
-  <link rel="stylesheet" href="../dist/style.css">
+  <!-- base: i percorsi relativi (style, script, emoticons/) come nell'app -->
+  <base href="../dist/">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <script>
@@ -19,6 +21,7 @@
       "Guarda http://example.org/:) e anche `codice :) (L)` ok",
       "Voto 8) e f(Y) restano com'erano; (a) uno (b) due",
       "```\nif (x) :)\n(Y)\n``` fine (n) :(",
+      "Da WhatsApp: 😇 😈 ❤️ ❤ 🍕 🎂 🤔 🥳, non MSN: 🦄, sequenze: 👍🏽 ❤️‍🔥 👨‍👩‍👦 (6) (F)",
     ];
     const sent = [];
     const mk = (i, body, fromMe) => ({ id: "m" + i, from: fromMe ? me : peer, to: fromMe ? peer : me, fromMe, timestamp: now - 600 + i * 30, body });
@@ -36,11 +39,11 @@
   </script>
   <script>
     // Il corpo di index.html, senza i suoi <script> e il suo CSS.
-    fetch("../dist/index.html").then((r) => r.text()).then((h) => {
+    fetch("index.html").then((r) => r.text()).then((h) => {
       const d = new DOMParser().parseFromString(h, "text/html");
       d.querySelectorAll("script").forEach((n) => n.remove());
       document.body.innerHTML = d.body.innerHTML;
-      for (const src of ["../dist/logic.js", "../dist/app.js"]) {
+      for (const src of ["logic.js", "app.js"]) {
         const s = document.createElement("script"); s.src = src; s.async = false; document.body.append(s);
         if (src.endsWith("app.js")) s.onload = () => {
           window.dispatchEvent(new Event("DOMContentLoaded"));
