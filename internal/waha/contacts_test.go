@@ -44,7 +44,7 @@ func bookServer(t *testing.T, contacts *atomic.Int32, fail *atomic.Bool) *Client
 				http.Error(w, "boom", 500)
 				return
 			}
-			if r.URL.Query().Get("session") != "negozio" {
+			if sess := r.URL.Query().Get("session"); sess != "negozio" && sess != "altra" {
 				http.Error(w, "sessione", 400)
 				return
 			}
@@ -250,13 +250,21 @@ func TestForgetDropsOldNamesEvenIfWAHAFails(t *testing.T) {
 	if chats[0].Name != "overview" {
 		t.Errorf("nomi vecchi tornati dopo Forget: %q", chats[0].Name)
 	}
-	// Un'altra sessione non viene toccata.
+	// Un'altra sessione non viene toccata: la sua rubrica resta in cache e risolve i nomi.
 	fail.Store(false)
 	other := c.WithSession("altra")
-	b.NameChats(context.Background(), other, nil, []ChatSummary{{ID: "111@c.us"}})
+	resolve := func(when string) {
+		t.Helper()
+		got := []ChatSummary{{ID: "111@c.us"}}
+		b.NameChats(context.Background(), other, nil, got)
+		if got[0].Name != "Mario Rossi" {
+			t.Errorf("%s: sessione altra: nome %q, volevo \"Mario Rossi\"", when, got[0].Name)
+		}
+	}
+	resolve("prima di Forget")
 	b.Forget("negozio")
 	before := calls.Load()
-	b.NameChats(context.Background(), other, nil, []ChatSummary{{ID: "111@c.us"}})
+	resolve("dopo Forget")
 	if calls.Load() != before {
 		t.Errorf("Forget ha toccato un'altra sessione")
 	}

@@ -15,6 +15,7 @@ che sono array (`chats_overview.json`, `messages.json`) la registrazione andrà
 incapsulata/estratta prima di sostituire il file.
 
 `contacts_all.json` (`GET /api/contacts/all`): l'OpenAPI di WAHA non descrive la
-risposta di questo endpoint (solo i parametri), quindi la forma (array di
-oggetti con `id`, `name`, `pushname` e qualche flag) è un'assunzione basata su
-quello che WAHA restituisce di solito, non verificata su un server reale.
+risposta di questo endpoint (solo i parametri). La forma (array di oggetti con
+`id`, `name`, `pushname` e qualche flag) corrisponde a `toWAContact` di WAHA
+(GOWS, NOWEB, WEBJS), letto dal sorgente, non a una risposta registrata da un
+WAHA reale.
