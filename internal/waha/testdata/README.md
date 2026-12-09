@@ -13,3 +13,8 @@ decodificata con il JSON della fixture, non con valori scritti nel codice.
 Limite: lo script accetta solo oggetti JSON alla radice, quindi per le risposte
 che sono array (`chats_overview.json`, `messages.json`) la registrazione andrà
 incapsulata/estratta prima di sostituire il file.
+
+`contacts_all.json` (`GET /api/contacts/all`): l'OpenAPI di WAHA non descrive la
+risposta di questo endpoint (solo i parametri), quindi la forma (array di
+oggetti con `id`, `name`, `pushname` e qualche flag) è un'assunzione basata su
+quello che WAHA restituisce di solito, non verificata su un server reale.

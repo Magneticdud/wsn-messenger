@@ -33,6 +33,7 @@ type server struct {
 	name string
 	base *waha.Client
 	lids waha.LIDResolver   // LID → numero, per non mostrare i LID come telefoni
+	book waha.ContactBook   // rubrica dei contatti, per i nomi in lista
 	rec  *recorder.Recorder // nil se non si registra
 }
 
@@ -259,13 +260,20 @@ func (a *App) QR(account string) (string, error) {
 
 // Chats elenca le chat recenti.
 func (a *App) Chats(account string, limit int) ([]waha.ChatSummary, error) {
-	_, c, err := a.on(account)
+	srv, c, err := a.on(account)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := a.call()
 	defer cancel()
-	return c.ChatsOverview(ctx, limit, 0)
+	chats, err := c.ChatsOverview(ctx, limit, 0)
+	if err != nil {
+		return nil, err
+	}
+	// I nomi vengono dalla rubrica (letta in blocco e tenuta in cache); se
+	// la rubrica non si legge restano quelli dell'overview.
+	srv.book.NameChats(ctx, c, &srv.lids, chats)
+	return chats, nil
 }
 
 // Messages restituisce gli ultimi messaggi di una chat, dal più vecchio.

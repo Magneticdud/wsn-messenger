@@ -165,6 +165,14 @@ alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
 *➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
 lettere senza accenti, cifre, `-` e `_`.
 
+**Nomi dei contatti.** In lista il nome è quello della rubrica (una lettura in
+blocco di `GET /api/contacts/all`, tenuta in cache per 5 minuti per account); se
+manca si usa il nome dell'overview, poi il nome che il contatto si è dato
+(pushname), poi il numero. I contatti con un LID si cercano dopo averli tradotti
+in numero. Se WAHA non risponde si tiene l'ultima rubrica letta, o i nomi
+dell'overview. Il formato della risposta di quell'endpoint non è descritto
+dall'OpenAPI e non è stato verificato su un WAHA reale.
+
 **Emoticon.** Le emoji si vedono con le emoticon originali di Windows Live
 Messenger (`frontend/dist/emoticons`, da
 [bernzrdo/msn-emoticons](https://github.com/bernzrdo/msn-emoticons); le immagini
