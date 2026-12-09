@@ -171,7 +171,9 @@ manca si usa il nome dell'overview, poi il nome che il contatto si è dato
 (pushname), poi il numero. I contatti con un LID si cercano dopo averli tradotti
 in numero. Se WAHA non risponde si tiene l'ultima rubrica letta, o i nomi
 dell'overview. Il formato della risposta di quell'endpoint non è descritto
-dall'OpenAPI e non è stato verificato su un WAHA reale.
+dall'OpenAPI: i campi `id`, `name` e `pushname` corrispondono a `toWAContact` di
+WAHA (GOWS, NOWEB, WEBJS), letto dal sorgente, ma non a una risposta registrata
+da un WAHA reale.
 
 **Emoticon.** Le emoji si vedono con le emoticon originali di Windows Live
 Messenger (`frontend/dist/emoticons`, da

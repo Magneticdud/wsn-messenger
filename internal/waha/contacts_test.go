@@ -148,3 +148,149 @@ func TestNameChatsWAHADown(t *testing.T) {
 		t.Errorf("rubrica vecchia persa: %q", again[0].Name)
 	}
 }
+
+// Una lettura vecchia che fallisce non sovrascrive una lettura nuova riuscita.
+func TestLoadStaleFailureKeepsNewerBook(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	started := make(chan struct{})
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/contacts/all" {
+			_, _ = io.WriteString(w, `{"lid":"x@lid","pn":null}`)
+			return
+		}
+		if calls.Add(1) == 1 { // la prima si blocca e poi fallisce
+			close(started)
+			<-release
+			http.Error(w, "boom", 500)
+			return
+		}
+		_, _ = io.WriteString(w, bookJSON)
+	}).WithSession("negozio")
+	var b ContactBook
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b.NameChats(context.Background(), c, nil, []ChatSummary{{ID: "111@c.us"}})
+	}()
+	<-started
+	b.NameChats(context.Background(), c, nil, []ChatSummary{{ID: "111@c.us"}}) // riesce
+	close(release)
+	<-done
+	chats := []ChatSummary{{ID: "111@c.us"}}
+	b.NameChats(context.Background(), c, nil, chats)
+	if chats[0].Name != "Mario Rossi" {
+		t.Errorf("rubrica buona sovrascritta dal fallimento: %q", chats[0].Name)
+	}
+}
+
+func lidCalls(t *testing.T, fail bool) (*Client, *atomic.Int32) {
+	var lidReqs atomic.Int32
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/contacts/all":
+			if fail {
+				http.Error(w, "boom", 500)
+				return
+			}
+			_, _ = io.WriteString(w, bookJSON)
+		case "/api/negozio/lids/" + url.PathEscape("999@lid"):
+			lidReqs.Add(1)
+			_, _ = io.WriteString(w, `{"lid":"999@lid","pn":"444@c.us"}`)
+		default:
+			lidReqs.Add(1)
+			_, _ = io.WriteString(w, `{"lid":"x@lid","pn":null}`)
+		}
+	}).WithSession("negozio")
+	return c, &lidReqs
+}
+
+func TestNameChatsNoLIDLookupWithoutBook(t *testing.T) {
+	c, lidReqs := lidCalls(t, true)
+	var b ContactBook
+	var lids LIDResolver
+	chats := []ChatSummary{{ID: "999@lid", Name: "overview"}, {ID: "998@lid"}}
+	b.NameChats(context.Background(), c, &lids, chats)
+	if n := lidReqs.Load(); n != 0 {
+		t.Errorf("%d richieste /lids/ con la rubrica vuota, volevo 0", n)
+	}
+	if chats[0].Name != "overview" {
+		t.Errorf("nome: %q", chats[0].Name)
+	}
+}
+
+func TestNameChatsCanceledContextDoesNotPoisonLIDs(t *testing.T) {
+	c, lidReqs := lidCalls(t, false)
+	var b ContactBook
+	var lids LIDResolver
+	b.load(context.Background(), c) // rubrica in cache
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	chats := []ChatSummary{{ID: "999@lid", Name: "overview lid"}}
+	b.NameChats(ctx, c, &lids, chats)
+	if chats[0].Name != "overview lid" || lidReqs.Load() != 0 {
+		t.Errorf("nome %q, richieste LID %d", chats[0].Name, lidReqs.Load())
+	}
+	if got := lids.Resolve(context.Background(), c, "999@lid"); got != "444@c.us" {
+		t.Errorf("cache LID avvelenata: %q", got)
+	}
+}
+
+func TestForgetDropsOldNamesEvenIfWAHAFails(t *testing.T) {
+	var calls atomic.Int32
+	var fail atomic.Bool
+	c := bookServer(t, &calls, &fail)
+	now := time.Now()
+	b := ContactBook{now: func() time.Time { return now }}
+	b.NameChats(context.Background(), c, nil, []ChatSummary{{ID: "111@c.us"}})
+	fail.Store(true)
+	b.Forget("negozio")
+	chats := []ChatSummary{{ID: "111@c.us", Name: "overview"}}
+	b.NameChats(context.Background(), c, nil, chats)
+	if chats[0].Name != "overview" {
+		t.Errorf("nomi vecchi tornati dopo Forget: %q", chats[0].Name)
+	}
+	// Un'altra sessione non viene toccata.
+	fail.Store(false)
+	other := c.WithSession("altra")
+	b.NameChats(context.Background(), other, nil, []ChatSummary{{ID: "111@c.us"}})
+	b.Forget("negozio")
+	before := calls.Load()
+	b.NameChats(context.Background(), other, nil, []ChatSummary{{ID: "111@c.us"}})
+	if calls.Load() != before {
+		t.Errorf("Forget ha toccato un'altra sessione")
+	}
+}
+
+func TestForgetIgnoresInFlightLoad(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	started := make(chan struct{})
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		_, _ = io.WriteString(w, bookJSON)
+	}).WithSession("negozio")
+	var b ContactBook
+	old := []ChatSummary{{ID: "111@c.us", Name: "overview"}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b.NameChats(context.Background(), c, nil, old)
+	}()
+	<-started
+	b.Forget("negozio")
+	close(release)
+	<-done
+	if old[0].Name != "overview" {
+		t.Errorf("la lettura in volo ha dato nomi dopo Forget: %q", old[0].Name)
+	}
+	n := calls.Load()
+	chats := []ChatSummary{{ID: "111@c.us"}}
+	b.NameChats(context.Background(), c, nil, chats)
+	if calls.Load() != n+1 || chats[0].Name != "Mario Rossi" {
+		t.Errorf("la cache è stata ripopolata dalla lettura vecchia: letture %d->%d, nome %q", n, calls.Load(), chats[0].Name)
+	}
+}

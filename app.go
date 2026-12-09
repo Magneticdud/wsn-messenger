@@ -231,10 +231,11 @@ func (a *App) StartSession(account string) error {
 
 // RequestCode chiede il codice da digitare sul telefono al posto del QR.
 func (a *App) RequestCode(account, phone string) (string, error) {
-	_, c, err := a.on(account)
+	srv, c, err := a.on(account)
 	if err != nil {
 		return "", err
 	}
+	srv.book.Forget(c.Session) // nuovo abbinamento: la rubrica vecchia non vale più
 	ctx, cancel := a.call()
 	defer cancel()
 	return c.RequestCode(ctx, phone)
@@ -242,10 +243,11 @@ func (a *App) RequestCode(account, phone string) (string, error) {
 
 // QR restituisce il QR di abbinamento come data URL.
 func (a *App) QR(account string) (string, error) {
-	_, c, err := a.on(account)
+	srv, c, err := a.on(account)
 	if err != nil {
 		return "", err
 	}
+	srv.book.Forget(c.Session) // nuovo abbinamento: la rubrica vecchia non vale più
 	ctx, cancel := a.call()
 	defer cancel()
 	mime, data, err := c.QR(ctx)

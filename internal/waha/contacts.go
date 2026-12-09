@@ -15,6 +15,7 @@ import (
 type ContactBook struct {
 	mu      sync.Mutex
 	entries map[string]*bookEntry // per sessione
+	gen     map[string]uint64     // per sessione: sale a ogni Forget
 	now     func() time.Time      // per i test; nil = time.Now
 }
 
@@ -38,9 +39,23 @@ func (b *ContactBook) clock() time.Time {
 	return time.Now()
 }
 
+// Forget scarta la rubrica di una sessione e fa ignorare le letture già in
+// volo: va chiamato quando la sessione sta per essere riabbinata, perché la
+// rubrica vecchia è quella del telefono precedente.
+func (b *ContactBook) Forget(session string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.entries, session)
+	if b.gen == nil {
+		b.gen = map[string]uint64{}
+	}
+	b.gen[session]++
+}
+
 func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNames {
 	b.mu.Lock()
 	e := b.entries[c.Session]
+	gen := b.gen[c.Session]
 	b.mu.Unlock()
 	if e != nil && b.clock().Before(e.until) {
 		return e.names
@@ -48,29 +63,41 @@ func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNam
 	lctx, cancel := context.WithTimeout(ctx, contactsTimeout)
 	list, err := c.Contacts(lctx)
 	cancel()
-	var fresh *bookEntry
-	if err != nil {
-		// Rubrica vecchia meglio di niente; senza, un'entry vuota che
-		// impedisce di martellare WAHA a ogni refresh.
-		fresh = &bookEntry{until: b.clock().Add(contactsRetryAfter)}
-		if e != nil {
-			fresh.names = e.names
-		}
-	} else {
-		names := make(map[string]contactNames, len(list))
+	var names map[string]contactNames
+	if err == nil {
+		names = make(map[string]contactNames, len(list))
 		for _, ct := range list {
 			if ct.ID != "" {
 				names[ct.ID] = contactNames{strings.TrimSpace(ct.Name), strings.TrimSpace(ct.Pushname)}
 			}
 		}
-		fresh = &bookEntry{names: names, until: b.clock().Add(contactsTTL)}
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.gen[c.Session] != gen {
+		// Dopo Forget: il risultato appartiene al vecchio abbinamento.
+		return nil
+	}
+	cur := b.entries[c.Session]
+	var fresh *bookEntry
+	if err != nil {
+		// Un'altra lettura può aver già installato una rubrica buona: si tiene.
+		if cur != nil && cur.names != nil && b.clock().Before(cur.until) {
+			return cur.names
+		}
+		// Rubrica vecchia meglio di niente; senza, un'entry vuota che
+		// impedisce di martellare WAHA a ogni refresh.
+		fresh = &bookEntry{until: b.clock().Add(contactsRetryAfter)}
+		if cur != nil {
+			fresh.names = cur.names
+		}
+	} else {
+		fresh = &bookEntry{names: names, until: b.clock().Add(contactsTTL)}
+	}
 	if b.entries == nil {
 		b.entries = map[string]*bookEntry{}
 	}
 	b.entries[c.Session] = fresh
-	b.mu.Unlock()
 	return fresh.names
 }
 
@@ -91,7 +118,9 @@ func (b *ContactBook) NameChats(ctx context.Context, c *Client, lids *LIDResolve
 			continue
 		}
 		n, ok := book[ch.ID]
-		if !ok && IsLID(ch.ID) && lids != nil {
+		// Solo con una rubrica in cui cercare, e finché il contesto vale: un
+		// errore di contesto scaduto finirebbe nella cache condivisa dei LID.
+		if !ok && len(book) > 0 && IsLID(ch.ID) && lids != nil && ctx.Err() == nil {
 			n, ok = book[lids.Resolve(ctx, c, ch.ID)]
 		}
 		switch {
