@@ -17,6 +17,8 @@ const state = {
   pairDismissed: false, // chiusa a mano: non riaprirla da sola
   ready: false,     // account iniziale già scelto (serve WAHA raggiungibile)
   chats: [],        // ChatSummary da WAHA
+  chatsGen: 0,      // sale a ogni azzeramento: scarta i caricamenti partiti prima
+  meId: "",         // identità (me.id) vista per la sessione scelta, "" se nessuna
   current: null,    // chatId aperta
   seen: new Set(),  // id dei messaggi già mostrati (anti-doppioni)
   unread: new Set(),
@@ -28,7 +30,7 @@ const state = {
 // ---------- utilità ----------
 
 // isGroup, chatOf, claimMessage, bumpChatList: logica pura in logic.js (testata con node --test).
-const { convertEmoticons, emoticonParts, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = window.WsnLogic;
+const { convertEmoticons, emoticonParts, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, pairingChanged, nextMeId, displayId, splitAccount, accountLabel } = window.WsnLogic;
 
 const label = (id) => accountLabel(id, state.profiles.length);
 
@@ -126,10 +128,11 @@ function renderChats() {
 }
 
 async function loadChats() {
-  const session = state.session;
+  const session = state.session, gen = state.chatsGen;
   try {
     const chats = (await api.Chats(session, 100)) || [];
-    if (session !== state.session) return; // nel frattempo si è cambiato account
+    // nel frattempo si è cambiato account o telefono: la lista non è più la sua
+    if (session !== state.session || gen !== state.chatsGen) return;
     state.chats = chats;
     renderChats();
   } catch (e) { fail("chat", e); }
@@ -392,6 +395,7 @@ function renderAccounts() {
 function resetConvo() {
   stopTyping();
   Object.assign(state, { chats: [], current: null });
+  state.chatsGen++;
   state.seen.clear();
   state.unread.clear();
   for (const el of ["convo-head", "log", "compose", "typing"]) $(el).classList.add("hidden");
@@ -412,6 +416,7 @@ function switchAccount(name) {
   state.pairMode = "qr";
   clearPairOutput();
   resetConvo();
+  state.meId = ""; // l'identità appartiene all'account, non si confronta con quella di un altro
   renderAccounts();
   refreshSession();
 }
@@ -437,6 +442,13 @@ async function refreshSession() {
     return;
   }
   if (session !== state.session) return;
+  if (pairingChanged(state.meId, s)) {
+    // Un altro abbinamento (o un altro telefono): chat, anteprime e nomi a video
+    // sono del precedente. Si salva la bozza, si azzera e si ricarica al WORKING.
+    saveDraft();
+    resetConvo();
+  }
+  state.meId = nextMeId(state.meId, s);
   if (s.me) $("me-name").textContent = s.me.pushName || displayId(s.me.id);
   setStatus(`${label(session)}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
   if (state.pairView === "new") return; // non portare via il modulo a chi sta scrivendo

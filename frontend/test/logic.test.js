@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel } = require("../dist/logic.js");
+const { convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, pairingChanged, nextMeId, displayId, splitAccount, accountLabel } = require("../dist/logic.js");
 
 const inMsg = (id, from, extra = {}) => ({ id, from, to: "me@c.us", fromMe: false, timestamp: 1, ...extra });
 const outMsg = (id, to, extra = {}) => ({ id, from: "me@c.us", to, fromMe: true, timestamp: 1, ...extra });
@@ -222,4 +222,48 @@ test("emoticonParts: sequenze più lunghe e emoji senza emoticon restano come so
 test("emoticonParts: vuoto e non stringhe", () => {
   assert.deepEqual(emoticonParts(""), []);
   assert.deepEqual(emoticonParts(undefined), []);
+});
+
+test("pairingChanged: SCAN_QR_CODE azzera sempre, anche senza identità precedente", () => {
+  assert.equal(pairingChanged("39@c.us", { status: "SCAN_QR_CODE" }), true);
+  assert.equal(pairingChanged("", { status: "SCAN_QR_CODE" }), true);
+});
+
+test("pairingChanged: stessa identità o prima identità non azzerano", () => {
+  assert.equal(pairingChanged("39@c.us", { status: "WORKING", me: { id: "39@c.us" } }), false);
+  assert.equal(pairingChanged("", { status: "WORKING", me: { id: "39@c.us" } }), false);
+  assert.equal(pairingChanged("39@c.us", { status: "STARTING" }), false);
+  assert.equal(pairingChanged("39@c.us", { status: "WORKING", me: {} }), false);
+  assert.equal(pairingChanged("39@c.us", undefined), false);
+});
+
+test("pairingChanged: un'altra identità azzera", () => {
+  assert.equal(pairingChanged("39@c.us", { status: "WORKING", me: { id: "40@c.us" } }), true);
+});
+
+test("nextMeId: ricorda l'identità, la perde durante l'abbinamento, la tiene senza me", () => {
+  assert.equal(nextMeId("", { status: "WORKING", me: { id: "39@c.us" } }), "39@c.us");
+  assert.equal(nextMeId("39@c.us", { status: "SCAN_QR_CODE" }), "");
+  assert.equal(nextMeId("39@c.us", { status: "STARTING" }), "39@c.us");
+  assert.equal(nextMeId("39@c.us", { status: "WORKING", me: { id: "40@c.us" } }), "40@c.us");
+});
+
+test("riabbinamento: scansione, poi stesso o altro telefono: l'azzeramento scatta una volta e il resto riparte da zero", () => {
+  let me = "", resets = 0;
+  const see = (s) => { if (pairingChanged(me, s)) resets++; me = nextMeId(me, s); };
+  see({ status: "WORKING", me: { id: "A" } });
+  see({ status: "SCAN_QR_CODE" });
+  see({ status: "WORKING", me: { id: "B" } }); // dopo la scansione me era "": nessun secondo azzeramento
+  assert.equal(resets, 1);
+  see({ status: "WORKING", me: { id: "C" } }); // cambio di telefono senza passare dalla scansione
+  assert.equal(resets, 2);
+});
+
+test("bumpChatList: dopo l'azzeramento un messaggio crea una riga senza etichette del vecchio abbinamento", () => {
+  const old = [{ id: "391110000001@c.us", name: "Mario Rossi (rubrica A)", picture: "p" }];
+  const kept = bumpChatList(old, inMsg("m1", "391110000001@c.us"), null).chats[0];
+  assert.equal(kept.name, "Mario Rossi (rubrica A)"); // senza azzeramento l'etichetta resta: per questo si azzera
+  const fresh = bumpChatList([], inMsg("m2", "391110000001@c.us"), null).chats[0];
+  assert.equal(fresh.name, "");
+  assert.equal(fresh.picture, "");
 });

@@ -203,3 +203,22 @@ func (c *Client) SetPresence(ctx context.Context, presence string) error {
 	return c.do(ctx, http.MethodPost, c.sp("/api/%s/presence"), nil,
 		map[string]any{"presence": presence}, nil)
 }
+
+// Contact è una voce della rubrica (GET /api/contacts/all). Name è il nome
+// salvato in rubrica, Pushname quello che il contatto si è dato da solo.
+// L'OpenAPI non descrive la risposta di questo endpoint: i campi sono quelli
+// che WAHA restituisce in pratica (vedi testdata/contacts_all.json).
+type Contact struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Pushname string `json:"pushname"`
+}
+
+// Contacts legge in blocco la rubrica della sessione. L'endpoint vuole la
+// sessione nella query (non nel path) e senza limit restituisce tutto.
+func (c *Client) Contacts(ctx context.Context) ([]Contact, error) {
+	q := url.Values{"session": {c.Session}}
+	var out []Contact
+	err := c.do(ctx, http.MethodGet, "/api/contacts/all", q, nil, &out)
+	return out, err
+}

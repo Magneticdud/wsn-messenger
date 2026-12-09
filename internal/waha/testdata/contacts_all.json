@@ -1,0 +1,16 @@
+[
+  {
+    "id": "redacted-000001",
+    "name": "redacted-000002",
+    "pushname": "redacted-000003",
+    "isMyContact": true,
+    "isBusiness": false
+  },
+  {
+    "id": "redacted-000004",
+    "name": null,
+    "pushname": "redacted-000005",
+    "isMyContact": false,
+    "isBusiness": false
+  }
+]

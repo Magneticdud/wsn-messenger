@@ -36,6 +36,24 @@
     };
   }
 
+  // pairingChanged: la sessione selezionata ha cambiato abbinamento? `prevMeId` è
+  // l'identità (me.id) vista l'ultima volta, "" se nessuna; `s` è lo stato di WAHA.
+  // True se la sessione chiede un abbinamento (SCAN_QR_CODE: il telefono è stato
+  // scollegato) o se è tornata con un'altra identità. In entrambi i casi chat,
+  // anteprime e nomi a video sono del telefono di prima e vanno azzerati.
+  function pairingChanged(prevMeId, s) {
+    if (!s) return false;
+    if (s.status === "SCAN_QR_CODE") return true;
+    return !!(prevMeId && s.me && s.me.id && s.me.id !== prevMeId);
+  }
+
+  // nextMeId: l'identità da ricordare dopo aver visto lo stato `s`. Durante un
+  // abbinamento non c'è identità; senza `me` (sessione in avvio) si tiene la vecchia.
+  function nextMeId(prevMeId, s) {
+    if (s && s.status === "SCAN_QR_CODE") return "";
+    return s && s.me && s.me.id ? s.me.id : prevMeId || "";
+  }
+
   // displayId: come mostrare un JID quando non c'è un nome. Solo i JID di
   // utente sono numeri di telefono: un LID (…@lid) è un identificativo anonimo
   // e mostrarlo con il "+" lo farebbe sembrare un numero di un altro paese.
@@ -235,5 +253,5 @@
     return { text: text.slice(0, s) + ins + text.slice(e), caret: s + ins.length };
   }
 
-  return { convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, displayId, splitAccount, accountLabel };
+  return { convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, pairingChanged, nextMeId, displayId, splitAccount, accountLabel };
 });
