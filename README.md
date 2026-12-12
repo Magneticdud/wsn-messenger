@@ -170,7 +170,9 @@ blocco di `GET /api/contacts/all`, tenuta in cache per 5 minuti per account); se
 manca si usa il nome dell'overview, poi il nome che il contatto si è dato
 (pushname), poi il numero. I contatti con un LID si cercano dopo averli tradotti
 in numero. Se WAHA non risponde si tiene l'ultima rubrica letta, o i nomi
-dell'overview. Il formato della risposta di quell'endpoint non è descritto
+dell'overview. Nei gruppi, sopra ogni messaggio ricevuto, il mittente prende il
+nome dalla stessa rubrica (nome salvato, poi pushname, poi il numero), sia nella
+cronologia sia nei messaggi in arrivo. Il formato della risposta di quell'endpoint non è descritto
 dall'OpenAPI: i campi `id`, `name` e `pushname` corrispondono a `toWAContact` di
 WAHA (GOWS, NOWEB, WEBJS), letto dal sorgente, ma non a una risposta registrata
 da un WAHA reale.

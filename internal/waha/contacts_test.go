@@ -1,7 +1,9 @@
 package waha
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -89,6 +91,67 @@ func TestNameChatsFallbacks(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("%d letture della rubrica, volevo 1", n)
+	}
+}
+
+func TestNameParticipants(t *testing.T) {
+	var calls atomic.Int32
+	c := bookServer(t, &calls, nil)
+	b := &ContactBook{}
+	msgs := []Message{
+		{From: "123@g.us", Participant: "111@c.us"},
+		{From: "123@g.us", Participant: "222@c.us"},
+		{From: "123@g.us", Participant: "999@c.us"},
+		{From: "123@g.us", To: "111@c.us", FromMe: true, Participant: "111@c.us"},
+		{From: "111@c.us", Participant: "111@c.us"},
+	}
+	b.NameParticipants(context.Background(), c, msgs)
+	if msgs[0].ParticipantName != "Mario Rossi" || msgs[1].ParticipantName != "Solo Push" || msgs[2].ParticipantName != "" || msgs[3].ParticipantName != "" || msgs[4].ParticipantName != "" {
+		t.Fatalf("nomi partecipanti inattesi: %+v", msgs)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("chiamate rubrica: %d", calls.Load())
+	}
+}
+
+func TestNameParticipantsSkipsBookWithoutGroups(t *testing.T) {
+	var calls atomic.Int32
+	c := bookServer(t, &calls, nil)
+	b := &ContactBook{}
+	b.NameParticipants(context.Background(), c, []Message{{From: "111@c.us", Participant: "111@c.us"}})
+	if calls.Load() != 0 {
+		t.Fatalf("rubrica caricata %d volte", calls.Load())
+	}
+}
+
+func TestNamePayload(t *testing.T) {
+	var calls atomic.Int32
+	c := bookServer(t, &calls, nil)
+	b := &ContactBook{}
+	in := json.RawMessage(`{"from":"123@g.us","fromMe":false,"participant":"111@c.us","timestamp":1764640000123}`)
+	out := b.NamePayload(context.Background(), c, "message.any", in)
+	var got map[string]any
+	dec := json.NewDecoder(bytes.NewReader(out))
+	dec.UseNumber()
+	if err := dec.Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got["participantName"] != "Mario Rossi" || got["timestamp"].(json.Number).String() != "1764640000123" {
+		t.Fatalf("payload arricchito inatteso: %s", out)
+	}
+	plain := json.RawMessage(`{ "from":"111@c.us", "fromMe":false, "participant":"111@c.us" }`)
+	group := json.RawMessage(`{"from":"123@g.us","fromMe":false,"participant":"111@c.us"}`)
+	for _, item := range []struct {
+		event string
+		input json.RawMessage
+	}{
+		{event: "message", input: plain},
+		{event: "presence.update", input: group},
+	} {
+		got := b.NamePayload(context.Background(), c, item.event, item.input)
+		if !bytes.Equal(got, item.input) {
+			t.Fatalf("payload modificato per %s: %s", item.event, got)
+		}
 	}
 }
 

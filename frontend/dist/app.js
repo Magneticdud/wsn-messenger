@@ -157,7 +157,7 @@ function appendMsg(m) {
   const hdr = document.createElement("div");
   hdr.className = "hdr";
   const who = document.createElement("b");
-  who.textContent = m.fromMe ? "Tu" : (isGroup(state.current) && m.participant ? displayId(m.participant) : nameOf(state.current));
+  who.textContent = m.fromMe ? "Tu" : (isGroup(state.current) && m.participant ? (m.participantName || displayId(m.participant)) : nameOf(state.current));
   hdr.append(who, " dice (" + fmtTime(m.timestamp) + "):");
   if (m.fromMe && m.ackName) {
     const ack = document.createElement("span");

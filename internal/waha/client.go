@@ -149,18 +149,20 @@ func (c *Client) ChatsOverview(ctx context.Context, limit, offset int) ([]ChatSu
 
 // Message è un messaggio WAHA (schema WAMessage), con il grezzo in Raw.
 type Message struct {
-	ID          string          `json:"id"`
-	Timestamp   int64           `json:"timestamp"`
-	From        string          `json:"from"`
-	To          string          `json:"to"`
-	FromMe      bool            `json:"fromMe"`
-	Participant string          `json:"participant,omitempty"`
-	Body        string          `json:"body"`
-	HasMedia    bool            `json:"hasMedia"`
-	Media       json.RawMessage `json:"media,omitempty"`
-	Ack         int             `json:"ack"`
-	AckName     string          `json:"ackName"`
-	ReplyTo     json.RawMessage `json:"replyTo,omitempty"`
+	ID          string `json:"id"`
+	Timestamp   int64  `json:"timestamp"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	FromMe      bool   `json:"fromMe"`
+	Participant string `json:"participant,omitempty"`
+	// ParticipantName è calcolato da wsn dalla rubrica; non arriva da WAHA.
+	ParticipantName string          `json:"participantName,omitempty"`
+	Body            string          `json:"body"`
+	HasMedia        bool            `json:"hasMedia"`
+	Media           json.RawMessage `json:"media,omitempty"`
+	Ack             int             `json:"ack"`
+	AckName         string          `json:"ackName"`
+	ReplyTo         json.RawMessage `json:"replyTo,omitempty"`
 }
 
 // Messages legge gli ultimi messaggi di una chat, senza scaricare i media.
