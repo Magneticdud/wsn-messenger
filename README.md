@@ -165,11 +165,14 @@ utente corrente:
 ```sh
 install -Dm755 wsn ~/.local/bin/wsn
 install -Dm644 wsn.png ~/.local/share/icons/hicolor/256x256/apps/wsn.png
-install -Dm644 wsn.desktop ~/.local/share/applications/wsn.desktop
+mkdir -p ~/.local/share/applications
+sed "s|^Exec=wsn$|Exec=$HOME/.local/bin/wsn|" wsn.desktop \
+  > ~/.local/share/applications/wsn.desktop
 ```
 
-La voce lancia `wsn` dal `PATH`: `~/.local/bin` deve esserci (sulla maggior
-parte delle distribuzioni lo aggiunge `~/.profile` al login successivo).
+Il `sed` scrive nella voce di menu il percorso completo dell'eseguibile appena
+installato: così funziona anche se `~/.local/bin` non è nel `PATH` e non avvia
+per errore un altro `wsn`.
 
 **Account.** Ogni account è una sessione WAHA, una per numero di telefono, sul
 server del suo profilo. Si sceglie dal menu *Account* in cima
