@@ -12,3 +12,6 @@ __pycache__/
 
 # wails
 frontend/wailsjs/
+# rigenerati da wails.json a ogni build: solo icon.ico è nostro
+build/windows/info.json
+build/windows/wails.exe.manifest

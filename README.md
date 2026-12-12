@@ -158,6 +158,22 @@ wails dev      # sviluppo, con ricarica del frontend
 wails build    # binario in build/bin/
 ```
 
+**Installazione su Linux.** Lo zip della release contiene, oltre a `wsn`, la
+voce di menu `wsn.desktop` e l'icona `wsn.png`. Per installarli per il solo
+utente corrente:
+
+```sh
+install -Dm755 wsn ~/.local/bin/wsn
+install -Dm644 wsn.png ~/.local/share/icons/hicolor/256x256/apps/wsn.png
+mkdir -p ~/.local/share/applications
+sed "s|^Exec=wsn$|Exec=$HOME/.local/bin/wsn|" wsn.desktop \
+  > ~/.local/share/applications/wsn.desktop
+```
+
+Il `sed` scrive nella voce di menu il percorso completo dell'eseguibile appena
+installato: così funziona anche se `~/.local/bin` non è nel `PATH` e non avvia
+per errore un altro `wsn`.
+
 **Account.** Ogni account è una sessione WAHA, una per numero di telefono, sul
 server del suo profilo. Si sceglie dal menu *Account* in cima
 alla lista contatti, che segna lo stato di ogni account (🟢 collegato,

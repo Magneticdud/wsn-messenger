@@ -53,9 +53,16 @@ jobs:
       - name: CLI di Wails
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
       # Il frontend è JS già pronto in frontend/dist, senza npm: -s salta la sua build.
-      # build/appicon.png manca ancora (#41): Wails usa l'icona predefinita.
+      # Icona: build/windows/icon.ico per Windows, build/appicon.png per macOS;
+      # su Linux la imposta main.go da build/linux/icon.png.
       - name: wails build
         run: wails build -s -clean ${{ matrix.wails_flags }}
+      # Su Linux lo zip porta anche voce di menu e icona (vedi README, «Installazione su Linux»).
+      - name: File desktop per Linux
+        if: runner.os == 'Linux'
+        run: |
+          cp build/linux/wsn.desktop build/bin/
+          cp build/linux/icon.png build/bin/wsn.png
       - name: Pacchetto zip
         shell: bash
         working-directory: build/bin

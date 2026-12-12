@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="32" height="32">
+  <title>WSN Messenger (small)</title>
+  <!-- Variante per 16–48 px: niente bolle, onde né ombre sfocate; forme più grandi e contrasto più alto. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fe85a"/>
+      <stop offset="1" stop-color="#0c8a3e"/>
+    </linearGradient>
+    <linearGradient id="pearl" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfeef8"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4fb8ff"/>
+      <stop offset="1" stop-color="#0a4ea6"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7ee04a"/>
+      <stop offset="1" stop-color="#167a12"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- unico riflesso glossy sulla tile -->
+  <path d="M 0 112 Q 0 0 112 0 L 400 0 Q 512 0 512 112 L 512 150 C 380 110 132 110 0 175 Z" fill="#ffffff" opacity="0.25"/>
+
+  <!-- fumetto: bordo più spesso, codina più marcata -->
+  <path d="M 180.8 397.3 A 178 178 0 1 0 101.8 325 L 66 446 Z"
+        fill="url(#pearl)" stroke="#ffffff" stroke-width="36" stroke-linejoin="round"/>
+
+  <!-- omini: più grandi, senza dettagli fini, interamente dentro il fumetto -->
+  <g transform="translate(-10 0)">
+    <path d="M 250 318 C 248 266 278 242 314 242 C 350 242 380 266 378 318 Q 314 304 250 318 Z" fill="url(#blue)"/>
+    <circle cx="314" cy="184" r="44" fill="url(#blue)"/>
+    <path d="M 156 350 C 154 290 186 266 222 266 C 258 266 290 290 288 350 Q 222 334 156 350 Z" fill="url(#green)"/>
+    <circle cx="222" cy="206" r="50" fill="url(#green)"/>
+    <!-- riflessi sulle teste: l'unico dettaglio "gel" che sopravvive in piccolo -->
+    <ellipse cx="307" cy="166" rx="25" ry="14" fill="#ffffff" opacity="0.6"/>
+    <ellipse cx="214" cy="186" rx="29" ry="16" fill="#ffffff" opacity="0.6"/>
+  </g>
+</svg>
