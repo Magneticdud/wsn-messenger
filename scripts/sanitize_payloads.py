@@ -17,7 +17,7 @@ import tempfile
 SCHEMA_KEYS = set("""
 id timestamp event session engine me payload _data key message messages
 from to participant author sender recipient chatId remoteJid fromMe hasMedia
-body text caption name pushName notifyName verifiedName displayName subject
+body text caption name pushName pushname notifyName verifiedName displayName subject
 phone number phoneNumber jid lid user server device status ack type source
 media mimetype mimeType filename fileName url data base64 jpegThumbnail
 thumbnail mediaKey directPath fileSha256 fileEncSha256 fileLength size
