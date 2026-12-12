@@ -57,6 +57,12 @@ jobs:
       # su Linux la imposta main.go da build/linux/icon.png.
       - name: wails build
         run: wails build -s -clean ${{ matrix.wails_flags }}
+      # Su Linux lo zip porta anche voce di menu e icona (vedi README, «Installazione su Linux»).
+      - name: File desktop per Linux
+        if: runner.os == 'Linux'
+        run: |
+          cp build/linux/wsn.desktop build/bin/
+          cp build/linux/icon.png build/bin/wsn.png
       - name: Pacchetto zip
         shell: bash
         working-directory: build/bin

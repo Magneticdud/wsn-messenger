@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=wsn messenger
+GenericName=Instant Messenger
+GenericName[it]=Messaggistica istantanea
+Comment=Lightweight WhatsApp client in the style of MSN Messenger
+Comment[it]=Client WhatsApp leggero in stile MSN Messenger
+Exec=wsn
+Icon=wsn
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=WhatsApp;WAHA;MSN;chat;
+# Coincide con ProgramName in main.go: il dock raggruppa la finestra sotto questa voce.
+StartupWMClass=wsn
+StartupNotify=true
