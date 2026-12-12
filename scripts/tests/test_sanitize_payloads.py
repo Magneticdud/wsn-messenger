@@ -13,6 +13,18 @@ from sanitize_payloads import Sanitizer, convert, recording_files
 
 
 class SanitizerTests(unittest.TestCase):
+    def test_contacts_all_keeps_pushname_key(self):
+        raw = [{"id": "390001112222@c.us", "name": "Synthetic Bob",
+                "pushname": "Synthetic Bobby"}]
+
+        clean = Sanitizer().clean(raw)
+        serialized = json.dumps(clean)
+
+        self.assertEqual(set(clean[0]), {"id", "name", "pushname"})
+        self.assertTrue(clean[0]["pushname"].startswith("redacted-"))
+        self.assertNotIn("Synthetic", serialized)
+        self.assertNotIn("390001112222", serialized)
+
     def test_nested_personal_data_and_unknown_keys(self):
         raw = {
             "event": "message", "engine": "GOWS", "session": "Synthetic Shop",
