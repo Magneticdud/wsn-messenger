@@ -96,7 +96,9 @@ func (a *App) listen(ctx context.Context, srv *server) {
 		// Il registratore ha già salvato l'evento originale; al frontend
 		// arriva con i LID tradotti in numeri, come le chat in lista.
 		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		payload := srv.lids.PhonePayload(lctx, srv.base.WithSession(ev.Session), ev.Event, ev.Payload)
+		c := srv.base.WithSession(ev.Session)
+		payload := srv.lids.PhonePayload(lctx, c, ev.Event, ev.Payload)
+		payload = srv.book.NamePayload(lctx, c, ev.Event, payload)
 		cancel()
 		runtime.EventsEmit(ctx, "waha:event", ev.Event, config.AccountID(srv.name, ev.Session), payload)
 	}, func(state string) {
@@ -291,6 +293,7 @@ func (a *App) Messages(account, chatID string, limit int) ([]waha.Message, error
 		return nil, err
 	}
 	srv.lids.PhoneMessages(ctx, c, msgs)
+	srv.book.NameParticipants(ctx, c, msgs)
 	// WAHA li dà dal più recente; la conversazione si legge dall'alto in basso.
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 		msgs[i], msgs[j] = msgs[j], msgs[i]

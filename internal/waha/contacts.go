@@ -1,7 +1,9 @@
 package waha
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +27,13 @@ type bookEntry struct {
 }
 
 type contactNames struct{ name, push string }
+
+func (n contactNames) displayName() string {
+	if n.name != "" {
+		return n.name
+	}
+	return n.push
+}
 
 const (
 	contactsTTL        = 5 * time.Minute
@@ -127,8 +136,79 @@ func (b *ContactBook) NameChats(ctx context.Context, c *Client, lids *LIDResolve
 		case n.name != "":
 			ch.Name = n.name
 		case strings.TrimSpace(ch.Name) != "":
-		case n.push != "":
-			ch.Name = n.push
+		default:
+			ch.Name = n.displayName()
 		}
 	}
+}
+
+// NameParticipants aggiunge ai messaggi di gruppo il nome del partecipante,
+// usando la rubrica già caricata una volta per sessione.
+func (b *ContactBook) NameParticipants(ctx context.Context, c *Client, msgs []Message) {
+	needsBook := false
+	for i := range msgs {
+		m := &msgs[i]
+		chat := m.From
+		if m.FromMe {
+			chat = m.To
+		}
+		if strings.HasSuffix(chat, "@g.us") && m.Participant != "" && !m.FromMe {
+			needsBook = true
+			break
+		}
+	}
+	if !needsBook {
+		return
+	}
+	book := b.load(ctx, c)
+	for i := range msgs {
+		m := &msgs[i]
+		if m.FromMe || m.Participant == "" || !strings.HasSuffix(m.From, "@g.us") {
+			continue
+		}
+		m.ParticipantName = book[m.Participant].displayName()
+	}
+}
+
+// ParticipantName cerca nella rubrica il nome di un singolo partecipante.
+func (b *ContactBook) ParticipantName(ctx context.Context, c *Client, participant string) string {
+	if participant == "" {
+		return ""
+	}
+	return b.load(ctx, c)[participant].displayName()
+}
+
+// NamePayload arricchisce gli eventi message con il nome del partecipante di
+// gruppo. Se non c'è nulla da aggiungere restituisce gli stessi byte ricevuti.
+func (b *ContactBook) NamePayload(ctx context.Context, c *Client, event string, payload json.RawMessage) json.RawMessage {
+	if (event != "message" && event != "message.any") || !bytes.Contains(payload, []byte("@g.us")) {
+		return payload
+	}
+	var m map[string]any
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	dec.UseNumber()
+	if err := dec.Decode(&m); err != nil {
+		return payload
+	}
+	fromMe, _ := m["fromMe"].(bool)
+	from, _ := m["from"].(string)
+	to, _ := m["to"].(string)
+	participant, _ := m["participant"].(string)
+	chat := from
+	if fromMe {
+		chat = to
+	}
+	if !strings.HasSuffix(chat, "@g.us") || fromMe || participant == "" {
+		return payload
+	}
+	name := b.ParticipantName(ctx, c, participant)
+	if name == "" {
+		return payload
+	}
+	m["participantName"] = name
+	out, err := json.Marshal(m)
+	if err != nil {
+		return payload
+	}
+	return out
 }
