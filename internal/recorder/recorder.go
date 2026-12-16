@@ -4,6 +4,7 @@ package recorder
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,9 +18,16 @@ import (
 
 // Recorder scrive in Dir/<AAAA-MM-GG>/<ora>_<evento>_<id>.json.
 type Recorder struct {
-	Dir string
-	mu  sync.Mutex
-	n   int
+	Dir    string
+	mu     sync.Mutex
+	n      int
+	recent []recordedMessage
+}
+
+type recordedMessage struct {
+	key         [32]byte
+	event, path string
+	at          time.Time
 }
 
 var unsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -28,9 +36,30 @@ var unsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 // chiama: restituisce l'errore e basta.
 func (r *Recorder) Save(ev waha.Event) (string, error) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	// Solo le due notifiche equivalenti: sessione e payload completo devono
+	// coincidere. La finestra e il limite mantengono la memoria limitata.
+	var key [32]byte
+	paired := ev.Event == "message" || ev.Event == "message.any"
+	if paired {
+		var payload bytes.Buffer
+		var identity struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(ev.Payload, &identity) != nil || identity.ID == "" || json.Compact(&payload, ev.Payload) != nil {
+			paired = false
+		} else {
+			key = sha256.Sum256(append([]byte(ev.Session+"\x00"), payload.Bytes()...))
+			for i, old := range r.recent {
+				if old.key == key && old.event != ev.Event && time.Since(old.at) < time.Minute {
+					r.recent = append(r.recent[:i], r.recent[i+1:]...)
+					return old.path, nil
+				}
+			}
+		}
+	}
 	r.n++
 	n := r.n
-	r.mu.Unlock()
 
 	t := time.Now()
 	if ev.Timestamp > 0 {
@@ -55,5 +84,14 @@ func (r *Recorder) Save(ev waha.Event) (string, error) {
 	buf.WriteByte('\n')
 	path := filepath.Join(day, name)
 	// 0600: dentro ci sono numeri e messaggi veri.
-	return path, os.WriteFile(path, buf.Bytes(), 0o600)
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		return path, err
+	}
+	if paired {
+		if len(r.recent) >= 1024 {
+			r.recent = r.recent[1:]
+		}
+		r.recent = append(r.recent, recordedMessage{key, ev.Event, path, time.Now()})
+	}
+	return path, nil
 }

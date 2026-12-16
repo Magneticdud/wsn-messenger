@@ -226,6 +226,9 @@ Chiusa la finestra, si riapre cliccando la barra di stato in basso.
 
 ```sh
 go run ./cmd/wsn-record -dir payloads
+# Il registratore conserva una sola copia della coppia message/message.any
+# con stessa sessione e payload (finestra di un minuto, ultimi 1024 messaggi).
+# Altri eventi e payload diversi rimangono distinti.
 # opzioni: -profile lavoro  -session '*'  -events 'message,message.any,session.status'
 ```
 
