@@ -535,3 +535,77 @@ func TestContactsTimeoutKeepsVerifiedStaleBook(t *testing.T) {
 		t.Fatal("contacts retry cooldown missing")
 	}
 }
+
+func TestShortCallerDeadlineKeepsVerifiedStaleBook(t *testing.T) {
+	var timeout atomic.Bool
+	var calls atomic.Int32
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" {
+			io.WriteString(w, `{"me":{"id":"A"}}`)
+			return
+		}
+		calls.Add(1)
+		if timeout.Load() {
+			<-r.Context().Done()
+			return
+		}
+		io.WriteString(w, bookJSON)
+	}).WithSession("negozio")
+	now := time.Now()
+	b := ContactBook{now: func() time.Time { return now }}
+	b.ParticipantName(context.Background(), c, "111@c.us")
+	now = now.Add(contactsTTL)
+	timeout.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	if got := b.ParticipantName(ctx, c, "111@c.us"); got != "Mario Rossi" {
+		t.Fatalf("lost fallback: %q", got)
+	}
+	n := calls.Load()
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "Mario Rossi" || calls.Load() != n {
+		t.Fatal("retry missing")
+	}
+}
+
+func TestConcurrentPhoneABAInvalidatesGeneration(t *testing.T) {
+	var infos, contacts atomic.Int32
+	started1, started2 := make(chan struct{}), make(chan struct{})
+	release1, release2 := make(chan struct{}), make(chan struct{})
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" {
+			if infos.Add(1) == 3 {
+				io.WriteString(w, `{"me":{"id":"B"}}`)
+			} else {
+				io.WriteString(w, `{"me":{"id":"A"}}`)
+			}
+			return
+		}
+		if contacts.Add(1) == 1 {
+			close(started1)
+			<-release1
+		} else {
+			close(started2)
+			<-release2
+		}
+		io.WriteString(w, `[{"id":"111@c.us","name":"private B"}]`)
+	}).WithSession("negozio")
+	b := ContactBook{owners: map[string]string{"negozio": "A"}}
+	done1, done2 := make(chan string, 1), make(chan string, 1)
+	go func() { done1 <- b.ParticipantName(context.Background(), c, "111@c.us") }()
+	<-started1
+	go func() { done2 <- b.ParticipantName(context.Background(), c, "111@c.us") }()
+	<-started2
+	close(release1)
+	if got := <-done1; got != "" {
+		t.Fatal("B mismatch used", got)
+	}
+	close(release2)
+	if got := <-done2; got != "" {
+		t.Fatal("ABA published B names into A", got)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.entries["negozio"] != nil {
+		t.Fatal("ABA polluted cache")
+	}
+}

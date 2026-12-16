@@ -122,12 +122,30 @@ func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNam
 	if e != nil && b.clock().Before(e.until) {
 		return e.names
 	}
-	lctx, cancel := context.WithTimeout(ctx, contactsTimeout)
+	deadline := time.Now().Add(contactsTimeout)
+	if callerDeadline, ok := ctx.Deadline(); ok && callerDeadline.Add(-identityTimeout).Before(deadline) {
+		// Riserva il budget della verifica anche per gli eventi (deadline 5s).
+		deadline = callerDeadline.Add(-identityTimeout)
+	}
+	lctx, cancel := context.WithDeadline(ctx, deadline)
 	list, err := c.Contacts(lctx)
 	// Il telefono può cambiare anche durante la richiesta della rubrica.
 	cancel()
 	verified, verifyErr := b.identity(ctx, c, gen)
 	if verifyErr != nil || verified.Me == nil || verified.Me.ID != info.Me.ID {
+		if verifyErr == nil && verified.Me != nil && verified.Me.ID != "" && verified.Me.ID != info.Me.ID {
+			b.mu.Lock()
+			if b.gen[c.Session] == gen {
+				// Anche un cambio temporaneo A-B-A invalida le letture sorelle.
+				delete(b.entries, c.Session)
+				delete(b.retry, c.Session)
+				if b.gen == nil {
+					b.gen = make(map[string]uint64)
+				}
+				b.gen[c.Session]++
+			}
+			b.mu.Unlock()
+		}
 		return nil
 	}
 	var names map[string]contactNames
