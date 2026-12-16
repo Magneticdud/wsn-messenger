@@ -19,6 +19,7 @@ type ContactBook struct {
 	mu      sync.Mutex
 	entries map[string]*bookEntry // per sessione
 	gen     map[string]uint64     // per sessione: sale a ogni Forget
+	retry   map[string]time.Time  // verifica identità fallita: nessun nome fino al retry
 	owners  map[string]string     // identità del telefono per sessione
 	now     func() time.Time      // per i test; nil = time.Now
 }
@@ -41,6 +42,8 @@ const (
 	contactsTTL        = 5 * time.Minute
 	contactsRetryAfter = 30 * time.Second
 	contactsTimeout    = 10 * time.Second
+	identityTimeout    = 250 * time.Millisecond
+	identityRetryAfter = 5 * time.Second
 )
 
 func (b *ContactBook) clock() time.Time {
@@ -57,17 +60,41 @@ func (b *ContactBook) Forget(session string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.entries, session)
+	delete(b.retry, session)
 	if b.gen == nil {
 		b.gen = map[string]uint64{}
 	}
 	b.gen[session]++
 }
 
+// identity limita il costo del controllo sul lettore eventi seriale. Il cooldown
+// non autorizza mai a usare la rubrica senza aver verificato il telefono.
+func (b *ContactBook) identity(ctx context.Context, c *Client, gen uint64) (*SessionInfo, error) {
+	vctx, cancel := context.WithTimeout(ctx, identityTimeout)
+	info, err := c.SessionInfo(vctx)
+	cancel()
+	if err != nil || info.Me == nil || info.Me.ID == "" {
+		b.mu.Lock()
+		if b.gen[c.Session] == gen {
+			if b.retry == nil {
+				b.retry = make(map[string]time.Time)
+			}
+			b.retry[c.Session] = b.clock().Add(identityRetryAfter)
+		}
+		b.mu.Unlock()
+	}
+	return info, err
+}
+
 func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNames {
 	b.mu.Lock()
 	gen := b.gen[c.Session]
+	if b.clock().Before(b.retry[c.Session]) {
+		b.mu.Unlock()
+		return nil
+	}
 	b.mu.Unlock()
-	info, err := c.SessionInfo(ctx)
+	info, err := b.identity(ctx, c, gen)
 	b.mu.Lock()
 	if b.gen[c.Session] != gen {
 		b.mu.Unlock()
@@ -98,8 +125,8 @@ func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNam
 	lctx, cancel := context.WithTimeout(ctx, contactsTimeout)
 	list, err := c.Contacts(lctx)
 	// Il telefono può cambiare anche durante la richiesta della rubrica.
-	verified, verifyErr := c.SessionInfo(lctx)
 	cancel()
+	verified, verifyErr := b.identity(ctx, c, gen)
 	if verifyErr != nil || verified.Me == nil || verified.Me.ID != info.Me.ID {
 		return nil
 	}

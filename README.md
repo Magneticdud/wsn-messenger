@@ -183,7 +183,10 @@ lettere senza accenti, cifre, `-` e `_`.
 
 La cache della rubrica verifica `me.id` prima di ogni uso: un cambio di telefono
 scarta i nomi precedenti e le letture ancora in volo. Se l’identità non è
-verificabile, restano solo i nomi dell’overview.
+verificabile, restano solo i nomi dell’overview. Ogni verifica ha un limite di
+250 ms; dopo un fallimento si saltano i nomi della rubrica per 5 secondi per
+quella sessione. La verifica dopo la lettura usa un timeout distinto, così un
+timeout dei contatti conserva il ripiego verificato e la pausa prima del retry.
 
 **Nomi dei contatti.** In lista il nome è quello della rubrica (una lettura in
 blocco di `GET /api/contacts/all`, tenuta in cache per 5 minuti per account); se

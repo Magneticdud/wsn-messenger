@@ -457,3 +457,81 @@ func TestPhoneChangeDiscardsInFlightBook(t *testing.T) {
 		t.Fatalf("new cache lost: %+v calls=%d", again, calls.Load())
 	}
 }
+
+func TestIdentityFailureCooldown(t *testing.T) {
+	var calls atomic.Int32
+	var slow atomic.Bool
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" || r.URL.Path == "/api/sessions/altra" {
+			calls.Add(1)
+			if slow.Load() && r.URL.Path == "/api/sessions/negozio" {
+				<-r.Context().Done()
+				return
+			}
+			io.WriteString(w, `{"me":{"id":"phone"}}`)
+			return
+		}
+		io.WriteString(w, bookJSON)
+	}).WithSession("negozio")
+	now := time.Now()
+	b := ContactBook{now: func() time.Time { return now }}
+	if b.ParticipantName(context.Background(), c, "111@c.us") != "Mario Rossi" {
+		t.Fatal("warm book")
+	}
+	slow.Store(true)
+	started := time.Now()
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "" {
+		t.Fatal("unverified name", got)
+	}
+	if time.Since(started) > time.Second {
+		t.Fatal("identity lookup exceeded latency bound")
+	}
+	n := calls.Load()
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "" || calls.Load() != n {
+		t.Fatal("cooldown did not fail closed")
+	}
+	if got := b.ParticipantName(context.Background(), c.WithSession("altra"), "111@c.us"); got != "Mario Rossi" {
+		t.Fatal("other session blocked")
+	}
+	slow.Store(false)
+	now = now.Add(identityRetryAfter)
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "Mario Rossi" {
+		t.Fatal("retry failed")
+	}
+	slow.Store(true)
+	b.ParticipantName(context.Background(), c, "111@c.us")
+	slow.Store(false)
+	b.Forget("negozio")
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "Mario Rossi" {
+		t.Fatal("Forget retained cooldown")
+	}
+}
+
+func TestContactsTimeoutKeepsVerifiedStaleBook(t *testing.T) {
+	var timeout atomic.Bool
+	var calls atomic.Int32
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" {
+			io.WriteString(w, `{"me":{"id":"phone"}}`)
+			return
+		}
+		calls.Add(1)
+		if timeout.Load() {
+			<-r.Context().Done()
+			return
+		}
+		io.WriteString(w, bookJSON)
+	}).WithSession("negozio")
+	now := time.Now()
+	b := ContactBook{now: func() time.Time { return now }}
+	b.ParticipantName(context.Background(), c, "111@c.us")
+	now = now.Add(contactsTTL)
+	timeout.Store(true)
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "Mario Rossi" {
+		t.Fatal("timeout lost verified stale book", got)
+	}
+	n := calls.Load()
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "Mario Rossi" || calls.Load() != n {
+		t.Fatal("contacts retry cooldown missing")
+	}
+}
