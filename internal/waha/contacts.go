@@ -12,12 +12,14 @@ import (
 // ContactBook ricorda la rubrica di ogni sessione: una lettura in blocco di
 // /api/contacts/all vale per qualche minuto, così il refresh della lista chat
 // non costa una chiamata per contatto, e nemmeno una per refresh.
-// Se WAHA non risponde si tiene l'ultima rubrica buona (anche scaduta) e si
+// Dopo aver verificato il telefono abbinato con SessionInfo, se la lettura
+// dei contatti fallisce si tiene l'ultima rubrica buona (anche scaduta) e si
 // riprova dopo poco; senza rubrica la lista usa i nomi dell'overview.
 type ContactBook struct {
 	mu      sync.Mutex
 	entries map[string]*bookEntry // per sessione
 	gen     map[string]uint64     // per sessione: sale a ogni Forget
+	owners  map[string]string     // identità del telefono per sessione
 	now     func() time.Time      // per i test; nil = time.Now
 }
 
@@ -63,15 +65,44 @@ func (b *ContactBook) Forget(session string) {
 
 func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNames {
 	b.mu.Lock()
-	e := b.entries[c.Session]
 	gen := b.gen[c.Session]
+	b.mu.Unlock()
+	info, err := c.SessionInfo(ctx)
+	b.mu.Lock()
+	if b.gen[c.Session] != gen {
+		b.mu.Unlock()
+		return nil
+	}
+	if err != nil || info.Me == nil || info.Me.ID == "" {
+		// Senza identità verificata non esporre nomi privati dalla cache.
+		b.mu.Unlock()
+		return nil
+	}
+	if b.owners == nil {
+		b.owners = make(map[string]string)
+	}
+	if b.owners[c.Session] != info.Me.ID {
+		delete(b.entries, c.Session)
+		if b.gen == nil {
+			b.gen = make(map[string]uint64)
+		}
+		b.gen[c.Session]++
+		gen = b.gen[c.Session]
+		b.owners[c.Session] = info.Me.ID
+	}
+	e := b.entries[c.Session]
 	b.mu.Unlock()
 	if e != nil && b.clock().Before(e.until) {
 		return e.names
 	}
 	lctx, cancel := context.WithTimeout(ctx, contactsTimeout)
 	list, err := c.Contacts(lctx)
+	// Il telefono può cambiare anche durante la richiesta della rubrica.
+	verified, verifyErr := c.SessionInfo(lctx)
 	cancel()
+	if verifyErr != nil || verified.Me == nil || verified.Me.ID != info.Me.ID {
+		return nil
+	}
 	var names map[string]contactNames
 	if err == nil {
 		names = make(map[string]contactNames, len(list))

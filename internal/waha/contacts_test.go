@@ -39,7 +39,13 @@ const bookJSON = `[
 
 func bookServer(t *testing.T, contacts *atomic.Int32, fail *atomic.Bool) *Client {
 	return fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" || r.URL.Path == "/api/sessions/altra" {
+			_, _ = io.WriteString(w, `{"me":{"id":"phone"}}`)
+			return
+		}
 		switch r.URL.Path {
+		case "/api/sessions/negozio", "/api/sessions/altra":
+			_, _ = io.WriteString(w, `{"me":{"id":"phone"}}`)
 		case "/api/contacts/all":
 			contacts.Add(1)
 			if fail != nil && fail.Load() {
@@ -218,6 +224,10 @@ func TestLoadStaleFailureKeepsNewerBook(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{})
 	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" || r.URL.Path == "/api/sessions/altra" {
+			_, _ = io.WriteString(w, `{"me":{"id":"phone"}}`)
+			return
+		}
 		if r.URL.Path != "/api/contacts/all" {
 			_, _ = io.WriteString(w, `{"lid":"x@lid","pn":null}`)
 			return
@@ -250,6 +260,10 @@ func TestLoadStaleFailureKeepsNewerBook(t *testing.T) {
 func lidCalls(t *testing.T, fail bool) (*Client, *atomic.Int32) {
 	var lidReqs atomic.Int32
 	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" || r.URL.Path == "/api/sessions/altra" {
+			_, _ = io.WriteString(w, `{"me":{"id":"phone"}}`)
+			return
+		}
 		switch r.URL.Path {
 		case "/api/contacts/all":
 			if fail {
@@ -338,6 +352,10 @@ func TestForgetIgnoresInFlightLoad(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{})
 	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" || r.URL.Path == "/api/sessions/altra" {
+			_, _ = io.WriteString(w, `{"me":{"id":"phone"}}`)
+			return
+		}
 		if calls.Add(1) == 1 {
 			close(started)
 			<-release
@@ -363,5 +381,79 @@ func TestForgetIgnoresInFlightLoad(t *testing.T) {
 	b.NameChats(context.Background(), c, nil, chats)
 	if calls.Load() != n+1 || chats[0].Name != "Mario Rossi" {
 		t.Errorf("la cache è stata ripopolata dalla lettura vecchia: letture %d->%d, nome %q", n, calls.Load(), chats[0].Name)
+	}
+}
+
+func TestContactBookPhoneChange(t *testing.T) {
+	var phone atomic.Int32
+	var fail atomic.Bool
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" {
+			if phone.Load() == 0 {
+				io.WriteString(w, `{"me":{"id":"old"}}`)
+			} else {
+				io.WriteString(w, `{"me":{"id":"new"}}`)
+			}
+			return
+		}
+		if fail.Load() {
+			http.Error(w, "unavailable", 500)
+			return
+		}
+		io.WriteString(w, bookJSON)
+	}).WithSession("negozio")
+	var b ContactBook
+	old := []ChatSummary{{ID: "111@c.us"}}
+	b.NameChats(context.Background(), c, nil, old)
+	if old[0].Name != "Mario Rossi" {
+		t.Fatalf("initial name %q", old[0].Name)
+	}
+	phone.Store(1)
+	fail.Store(true)
+	fresh := []ChatSummary{{ID: "111@c.us", Name: "overview"}}
+	b.NameChats(context.Background(), c, nil, fresh)
+	if fresh[0].Name != "overview" {
+		t.Fatalf("previous phone leaked: %q", fresh[0].Name)
+	}
+}
+
+func TestPhoneChangeDiscardsInFlightBook(t *testing.T) {
+	var phone atomic.Int32
+	var calls atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/sessions/negozio" {
+			if phone.Load() == 0 {
+				io.WriteString(w, `{"me":{"id":"old"}}`)
+			} else {
+				io.WriteString(w, `{"me":{"id":"new"}}`)
+			}
+			return
+		}
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+			io.WriteString(w, `[{"id":"111@c.us","name":"old private"}]`)
+			return
+		}
+		io.WriteString(w, `[{"id":"111@c.us","name":"new private"}]`)
+	}).WithSession("negozio")
+	var b ContactBook
+	old := []ChatSummary{{ID: "111@c.us", Name: "overview"}}
+	done := make(chan struct{})
+	go func() { defer close(done); b.NameChats(context.Background(), c, nil, old) }()
+	<-started
+	phone.Store(1)
+	fresh := []ChatSummary{{ID: "111@c.us"}}
+	b.NameChats(context.Background(), c, nil, fresh)
+	close(release)
+	<-done
+	if old[0].Name != "overview" || fresh[0].Name != "new private" {
+		t.Fatalf("old=%+v new=%+v", old, fresh)
+	}
+	again := []ChatSummary{{ID: "111@c.us"}}
+	b.NameChats(context.Background(), c, nil, again)
+	if again[0].Name != "new private" || calls.Load() != 2 {
+		t.Fatalf("new cache lost: %+v calls=%d", again, calls.Load())
 	}
 }

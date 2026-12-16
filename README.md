@@ -181,6 +181,10 @@ alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
 *➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
 lettere senza accenti, cifre, `-` e `_`.
 
+La cache della rubrica verifica `me.id` prima di ogni uso: un cambio di telefono
+scarta i nomi precedenti e le letture ancora in volo. Se l’identità non è
+verificabile, restano solo i nomi dell’overview.
+
 **Nomi dei contatti.** In lista il nome è quello della rubrica (una lettura in
 blocco di `GET /api/contacts/all`, tenuta in cache per 5 minuti per account); se
 manca si usa il nome dell'overview, poi il nome che il contatto si è dato
