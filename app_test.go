@@ -88,3 +88,36 @@ func TestRecordDirPerProfile(t *testing.T) {
 		t.Fatal("senza recordDir non si registra")
 	}
 }
+
+func TestChatsPhoneChange(t *testing.T) {
+	phone := "old"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/sessions/default":
+			w.Write([]byte(`{"me":{"id":"` + phone + `"}}`))
+		case "/api/default/chats/overview":
+			w.Write([]byte(`[{"id":"111@c.us","name":"overview"}]`))
+		case "/api/contacts/all":
+			if phone == "old" {
+				w.Write([]byte(`[{"id":"111@c.us","name":"private old name"}]`))
+			} else {
+				http.Error(w, "unavailable", 500)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	a := NewApp(config.Config{Profiles: []config.Profile{{Name: "test", BaseURL: server.URL}}})
+	a.ctx = context.Background()
+	old, err := a.Chats("test/default", 10)
+	if err != nil || len(old) != 1 || old[0].Name != "private old name" {
+		t.Fatalf("initial: %+v %v", old, err)
+	}
+	phone = "new"
+	fresh, err := a.Chats("test/default", 10)
+	if err != nil || len(fresh) != 1 || fresh[0].Name != "overview" {
+		t.Fatalf("new phone: %+v %v", fresh, err)
+	}
+}
