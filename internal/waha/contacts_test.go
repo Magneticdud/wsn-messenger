@@ -609,3 +609,37 @@ func TestConcurrentPhoneABAInvalidatesGeneration(t *testing.T) {
 		t.Fatal("ABA polluted cache")
 	}
 }
+
+func TestNameChatsInvalidatedWhileResolvingLID(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var changed atomic.Bool
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/sessions/negozio":
+			if changed.Load() {
+				io.WriteString(w, `{"me":{"id":"B"}}`)
+			} else {
+				io.WriteString(w, `{"me":{"id":"A"}}`)
+			}
+		case "/api/contacts/all":
+			io.WriteString(w, bookJSON)
+		default:
+			close(entered)
+			<-release
+			io.WriteString(w, `{"lid":"999@lid","pn":"444@c.us"}`)
+		}
+	}).WithSession("negozio")
+	var b ContactBook
+	var lids LIDResolver
+	chats := []ChatSummary{{ID: "111@c.us", Name: "overview first"}, {ID: "999@lid", Name: "overview lid"}}
+	done := make(chan struct{})
+	go func() { b.NameChats(context.Background(), c, &lids, chats); close(done) }()
+	<-entered
+	changed.Store(true)
+	b.ParticipantName(context.Background(), c, "111@c.us")
+	close(release)
+	<-done
+	if chats[0].Name != "overview first" || chats[1].Name != "overview lid" {
+		t.Fatalf("invalidated names applied: %+v", chats)
+	}
+}

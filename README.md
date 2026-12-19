@@ -181,6 +181,9 @@ alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
 *➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
 lettere senza accenti, cifre, `-` e `_`.
 
+I nomi vengono applicati solo se la generazione della rubrica è ancora corrente,
+anche dopo una risoluzione LID in volo; se cambia, tutta la lista mantiene
+i nomi dell’overview. Nessun mutex resta occupato durante richieste di rete.
 La cache della rubrica verifica `me.id` prima di ogni uso: un cambio di telefono
 scarta i nomi precedenti e le letture ancora in volo. Se l’identità non è
 verificabile, restano solo i nomi dell’overview. Ogni verifica ha un limite di

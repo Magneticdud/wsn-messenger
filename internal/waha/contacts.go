@@ -86,24 +86,24 @@ func (b *ContactBook) identity(ctx context.Context, c *Client, gen uint64) (*Ses
 	return info, err
 }
 
-func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNames {
+func (b *ContactBook) load(ctx context.Context, c *Client) (map[string]contactNames, uint64) {
 	b.mu.Lock()
 	gen := b.gen[c.Session]
 	if b.clock().Before(b.retry[c.Session]) {
 		b.mu.Unlock()
-		return nil
+		return nil, gen
 	}
 	b.mu.Unlock()
 	info, err := b.identity(ctx, c, gen)
 	b.mu.Lock()
 	if b.gen[c.Session] != gen {
 		b.mu.Unlock()
-		return nil
+		return nil, gen
 	}
 	if err != nil || info.Me == nil || info.Me.ID == "" {
 		// Senza identità verificata non esporre nomi privati dalla cache.
 		b.mu.Unlock()
-		return nil
+		return nil, gen
 	}
 	if b.owners == nil {
 		b.owners = make(map[string]string)
@@ -120,7 +120,7 @@ func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNam
 	e := b.entries[c.Session]
 	b.mu.Unlock()
 	if e != nil && b.clock().Before(e.until) {
-		return e.names
+		return e.names, gen
 	}
 	deadline := time.Now().Add(contactsTimeout)
 	if callerDeadline, ok := ctx.Deadline(); ok && callerDeadline.Add(-identityTimeout).Before(deadline) {
@@ -146,7 +146,7 @@ func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNam
 			}
 			b.mu.Unlock()
 		}
-		return nil
+		return nil, gen
 	}
 	var names map[string]contactNames
 	if err == nil {
@@ -161,14 +161,14 @@ func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNam
 	defer b.mu.Unlock()
 	if b.gen[c.Session] != gen {
 		// Dopo Forget: il risultato appartiene al vecchio abbinamento.
-		return nil
+		return nil, gen
 	}
 	cur := b.entries[c.Session]
 	var fresh *bookEntry
 	if err != nil {
 		// Un'altra lettura può aver già installato una rubrica buona: si tiene.
 		if cur != nil && cur.names != nil && b.clock().Before(cur.until) {
-			return cur.names
+			return cur.names, gen
 		}
 		// Rubrica vecchia meglio di niente; senza, un'entry vuota che
 		// impedisce di martellare WAHA a ogni refresh.
@@ -183,7 +183,7 @@ func (b *ContactBook) load(ctx context.Context, c *Client) map[string]contactNam
 		b.entries = map[string]*bookEntry{}
 	}
 	b.entries[c.Session] = fresh
-	return fresh.names
+	return fresh.names, gen
 }
 
 // NameChats mette in ogni chat il nome da mostrare: quello in rubrica, poi
@@ -196,9 +196,10 @@ func (b *ContactBook) NameChats(ctx context.Context, c *Client, lids *LIDResolve
 	if len(chats) == 0 {
 		return
 	}
-	book := b.load(ctx, c)
-	for i := range chats {
-		ch := &chats[i]
+	book, gen := b.load(ctx, c)
+	resolved := append([]ChatSummary(nil), chats...)
+	for i := range resolved {
+		ch := &resolved[i]
 		if strings.HasSuffix(ch.ID, "@g.us") {
 			continue
 		}
@@ -215,6 +216,11 @@ func (b *ContactBook) NameChats(ctx context.Context, c *Client, lids *LIDResolve
 		default:
 			ch.Name = n.displayName()
 		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.gen[c.Session] == gen {
+		copy(chats, resolved)
 	}
 }
 
@@ -236,7 +242,12 @@ func (b *ContactBook) NameParticipants(ctx context.Context, c *Client, msgs []Me
 	if !needsBook {
 		return
 	}
-	book := b.load(ctx, c)
+	book, gen := b.load(ctx, c)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.gen[c.Session] != gen {
+		return
+	}
 	for i := range msgs {
 		m := &msgs[i]
 		if m.FromMe || m.Participant == "" || !strings.HasSuffix(m.From, "@g.us") {
@@ -251,7 +262,13 @@ func (b *ContactBook) ParticipantName(ctx context.Context, c *Client, participan
 	if participant == "" {
 		return ""
 	}
-	return b.load(ctx, c)[participant].displayName()
+	book, gen := b.load(ctx, c)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.gen[c.Session] != gen {
+		return ""
+	}
+	return book[participant].displayName()
 }
 
 // NamePayload arricchisce gli eventi message con il nome del partecipante di
