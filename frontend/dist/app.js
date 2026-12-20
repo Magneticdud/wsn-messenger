@@ -148,6 +148,24 @@ function bumpChat(m) {
 
 // ---------- conversazione ----------
 
+// Cerca solo il testo originale dei messaggi già caricati nella chat attiva.
+function searchMessages() {
+  const query = $("message-query").value.trim().toLocaleLowerCase("it");
+  let count = 0;
+  for (const msg of $("log").children) {
+    const matches = !query || (msg.dataset.searchText || "").includes(query);
+    msg.hidden = !matches;
+    if (matches) count++;
+  }
+  $("message-results").textContent = query ? `${count} ${count === 1 ? "risultato" : "risultati"} nei messaggi caricati` : "Solo messaggi caricati (ultimi 50 e nuovi arrivi)";
+}
+
+function resetMessageSearch() {
+  $("message-query").value = "";
+  searchMessages();
+}
+
+
 function appendMsg(m) {
   if (!claimMessage(state.seen, m)) return;
   const log = $("log");
@@ -176,7 +194,9 @@ function appendMsg(m) {
   }
   appendText(body, m.body); // solo per mostrarlo: il testo inviato non cambia
   div.append(hdr, body);
+  div.dataset.searchText = (m.body || "").toLocaleLowerCase("it");
   log.append(div);
+  if ($("message-query").value.trim()) searchMessages();
   if (stick || m.fromMe) log.scrollTop = log.scrollHeight;
 }
 
@@ -211,7 +231,7 @@ async function openChat(id) {
   state.unread.delete(id);
   state.seen.clear();
   const c = state.chats.find((c) => c.id === id) || {};
-  for (const el of ["convo-head", "log", "compose"]) $(el).classList.remove("hidden");
+  for (const el of ["convo-head", "log", "compose", "message-search"]) $(el).classList.remove("hidden");
   $("empty").classList.add("hidden");
   $("typing").classList.add("hidden");
   $("peer-name").textContent = nameOf(id);
@@ -219,6 +239,7 @@ async function openChat(id) {
   $("peer-pic").src = c.picture || "";
   $("peer-pic").classList.toggle("hidden", !c.picture);
   $("log").replaceChildren();
+  resetMessageSearch();
   renderChats();
   $("text").focus();
   const session = state.session;
@@ -398,9 +419,10 @@ function resetConvo() {
   state.chatsGen++;
   state.seen.clear();
   state.unread.clear();
-  for (const el of ["convo-head", "log", "compose", "typing"]) $(el).classList.add("hidden");
+  for (const el of ["convo-head", "log", "compose", "message-search", "typing"]) $(el).classList.add("hidden");
   $("empty").classList.remove("hidden");
   $("log").replaceChildren();
+  resetMessageSearch();
   $("text").value = "";
   $("me-name").textContent = "wsn messenger";
   renderChats();
@@ -633,6 +655,14 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("compose").requestSubmit(); }
   });
   $("search").addEventListener("input", renderChats);
+  $("message-query").addEventListener("input", searchMessages);
+  $("message-query").addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      resetMessageSearch();
+      $("text").focus();
+    }
+  });
   $("presence").addEventListener("change", (e) => api.SetPresence(state.session, e.target.value).catch((err) => fail("presenza", err)));
   $("start").addEventListener("click", startSession);
   $("pair-close").addEventListener("click", () => {

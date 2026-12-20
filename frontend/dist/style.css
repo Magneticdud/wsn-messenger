@@ -216,3 +216,7 @@ body {
 }
 .actions { display: flex; gap: 6px; justify-content: center; }
 .actions .send { padding: 6px 12px; }
+
+#message-search { padding: 8px 14px; border-bottom: 1px solid #ccd; }
+#message-results { font-size: 12px; }
+.msg[hidden] { display: none; }
