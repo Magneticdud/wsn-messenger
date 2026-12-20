@@ -282,13 +282,18 @@ func (a *App) Chats(account string, limit int) ([]waha.ChatSummary, error) {
 
 // Messages restituisce gli ultimi messaggi di una chat, dal più vecchio.
 func (a *App) Messages(account, chatID string, limit int) ([]waha.Message, error) {
+	return a.MessagesPage(account, chatID, limit, 0)
+}
+
+// MessagesPage restituisce una pagina in ordine cronologico.
+func (a *App) MessagesPage(account, chatID string, limit, offset int) ([]waha.Message, error) {
 	srv, c, err := a.on(account)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := a.call()
 	defer cancel()
-	msgs, err := c.Messages(ctx, chatID, limit)
+	msgs, err := c.MessagesPage(ctx, chatID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
