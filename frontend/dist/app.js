@@ -16,6 +16,9 @@ const state = {
   pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
   pairDismissed: false, // chiusa a mano: non riaprirla da sola
   ready: false,     // account iniziale già scelto (serve WAHA raggiungibile)
+  presences: new Map(),
+  subscribed: new Set(),
+  subscriptionTimers: new Set(),
   chats: [],        // ChatSummary da WAHA
   chatsGen: 0,      // sale a ogni azzeramento: scarta i caricamenti partiti prima
   meId: "",         // identità (me.id) vista per la sessione scelta, "" se nessuna
@@ -104,26 +107,36 @@ function renderChats() {
   ul.replaceChildren();
   const list = state.chats.filter((c) => !q || (c.name || c.id).toLowerCase().includes(q));
   $("chat-count").textContent = `(${list.length})`;
-  for (const c of list) {
-    const li = document.createElement("li");
-    li.dataset.id = c.id;
-    li.classList.toggle("active", c.id === state.current);
-    li.classList.toggle("unread", state.unread.has(c.id));
-    const dot = document.createElement("span");
-    dot.className = "dot" + (isGroup(c.id) ? " group" : "");
-    const who = document.createElement("div");
-    who.className = "who";
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = c.name || displayId(c.id);
-    const last = document.createElement("div");
-    last.className = "last";
-    appendText(last, preview(c.lastMessage));
-    who.append(name, last);
-    li.append(dot, who);
-    li.addEventListener("dblclick", () => openChat(c.id));
-    li.addEventListener("click", () => openChat(c.id));
-    ul.append(li);
+  for (const [title, contacts] of [
+    ["Online", list.filter(c => !isGroup(c.id) && state.presences.get(c.id))],
+    ["Non in linea", list.filter(c => !isGroup(c.id) && !state.presences.get(c.id))],
+    ["Gruppi", list.filter(c => isGroup(c.id))],
+  ]) {
+    const heading = document.createElement("li");
+    heading.className = "presence-heading";
+    heading.textContent = `${title} (${contacts.length})`;
+    ul.append(heading);
+    for (const c of contacts) {
+      const li = document.createElement("li");
+      li.dataset.id = c.id;
+      li.classList.toggle("active", c.id === state.current);
+      li.classList.toggle("unread", state.unread.has(c.id));
+      const dot = document.createElement("span");
+      dot.className = "dot" + (isGroup(c.id) ? " group" : state.presences.get(c.id) ? "" : " offline");
+      const who = document.createElement("div");
+      who.className = "who";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = c.name || displayId(c.id);
+      const last = document.createElement("div");
+      last.className = "last";
+      appendText(last, preview(c.lastMessage));
+      who.append(name, last);
+      li.append(dot, who);
+      li.addEventListener("dblclick", () => openChat(c.id));
+      li.addEventListener("click", () => openChat(c.id));
+      ul.append(li);
+    }
   }
 }
 
@@ -135,13 +148,41 @@ async function loadChats() {
     if (session !== state.session || gen !== state.chatsGen) return;
     state.chats = chats;
     renderChats();
+    subscribeContacts();
   } catch (e) { fail("chat", e); }
+}
+
+function subscribeContacts() {
+  const session = state.session, gen = state.chatsGen;
+  const current = () => session === state.session && gen === state.chatsGen;
+  function subscribe(id, retry) {
+    if (!current()) return;
+    api.SubscribePresence(session, id).catch(err => {
+      if (!current()) return;
+      if (retry) {
+        const timer = setTimeout(() => {
+          state.subscriptionTimers.delete(timer);
+          subscribe(id, false);
+        }, 2000);
+        state.subscriptionTimers.add(timer);
+        return;
+      }
+      state.subscribed.delete(id);
+      fail("presenza contatto", err);
+    });
+  }
+  for (const c of state.chats) {
+    if (isGroup(c.id) || state.subscribed.has(c.id)) continue;
+    state.subscribed.add(c.id);
+    subscribe(c.id, true);
+  }
 }
 
 // Porta in cima la chat e aggiorna l'anteprima quando arriva un messaggio.
 function bumpChat(m) {
   const r = bumpChatList(state.chats, m, state.current);
   state.chats = r.chats;
+  subscribeContacts();
   if (r.unread) state.unread.add(r.chatId);
   renderChats();
 }
@@ -417,6 +458,10 @@ function resetConvo() {
   stopTyping();
   Object.assign(state, { chats: [], current: null });
   state.chatsGen++;
+  state.presences.clear();
+  state.subscribed.clear();
+  for (const timer of state.subscriptionTimers) clearTimeout(timer);
+  state.subscriptionTimers.clear();
   state.seen.clear();
   state.unread.clear();
   for (const el of ["convo-head", "log", "compose", "message-search", "typing"]) $(el).classList.add("hidden");
@@ -635,6 +680,10 @@ function onEvent(name, session, p) {
       break;
     }
     case "presence.update": {
+      if (!isGroup(p.id)) {
+        state.presences.set(p.id, (p.presences || []).some(x => ["online", "typing", "recording"].includes(x.lastKnownPresence)));
+        renderChats();
+      }
       if (p.id !== state.current) break;
       const typing = (p.presences || []).some((x) => x.lastKnownPresence === "typing");
       $("typing").textContent = nameOf(p.id) + " sta scrivendo...";

@@ -224,3 +224,8 @@ func (c *Client) Contacts(ctx context.Context) ([]Contact, error) {
 	err := c.do(ctx, http.MethodGet, "/api/contacts/all", q, nil, &out)
 	return out, err
 }
+
+// SubscribePresence richiede gli aggiornamenti di presenza del contatto.
+func (c *Client) SubscribePresence(ctx context.Context, chatID string) error {
+	return c.do(ctx, http.MethodPost, c.sp("/api/%s/presence/%s/subscribe", url.PathEscape(chatID)), nil, nil, nil)
+}

@@ -328,3 +328,5 @@ La ricerca nella conversazione filtra il testo dei soli messaggi caricati (ultim
 50 e nuovi arrivi), senza distinguere maiuscole e minuscole. Non interroga lo
 storico sul server. Il contatore indica i risultati; Escape azzera il filtro e
 torna alla composizione. Cambiando chat o account la ricerca si azzera.
+
+La lista contatti distingue Online, Non in linea e Gruppi. La presenza viene osservata tramite WAHA `presence/subscribe` e aggiornata con `presence.update`; senza uno stato disponibile i contatti appaiono non in linea. Gli stati vengono azzerati cambiando account o abbinamento.
