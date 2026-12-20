@@ -330,3 +330,7 @@ storico sul server. Il contatore indica i risultati; Escape azzera il filtro e
 torna alla composizione. Cambiando chat o account la ricerca si azzera.
 
 La lista contatti distingue Online, Non in linea e Gruppi. La presenza viene osservata tramite WAHA `presence/subscribe` e aggiornata con `presence.update`; senza uno stato disponibile i contatti appaiono non in linea. Gli stati vengono azzerati cambiando account o abbinamento.
+
+La conversazione carica inizialmente 50 messaggi. Scorrendo in cima vengono
+caricate pagine precedenti di 50 messaggi, mantenendo la posizione di lettura
+e ignorando i duplicati. La ricerca locale comprende tutta la cronologia caricata.

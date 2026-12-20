@@ -167,7 +167,15 @@ type Message struct {
 
 // Messages legge gli ultimi messaggi di una chat, senza scaricare i media.
 func (c *Client) Messages(ctx context.Context, chatID string, limit int) ([]Message, error) {
+	return c.MessagesPage(ctx, chatID, limit, 0)
+}
+
+// MessagesPage legge una pagina della cronologia, dalla più recente.
+func (c *Client) MessagesPage(ctx context.Context, chatID string, limit, offset int) ([]Message, error) {
 	q := url.Values{"limit": {strconv.Itoa(limit)}, "downloadMedia": {"false"}}
+	if offset > 0 {
+		q.Set("offset", strconv.Itoa(offset))
+	}
 	var out []Message
 	err := c.do(ctx, http.MethodGet, c.sp("/api/%s/chats/%s/messages", url.PathEscape(chatID)), q, nil, &out)
 	return out, err

@@ -353,3 +353,11 @@ func TestSubscribePresence(t *testing.T) {
 	}
 	checkCommon(t, rec, "POST", "/api/negozio/presence/123@c.us/subscribe", "", false)
 }
+
+func TestMessagesPage(t *testing.T) {
+	c, rec := serve(t, 200, fixture(t, "messages.json"))
+	if _, err := c.MessagesPage(context.Background(), "123@c.us", 50, 100); err != nil {
+		t.Fatal(err)
+	}
+	checkCommon(t, rec, "GET", "/api/negozio/chats/123@c.us/messages", "downloadMedia=false&limit=50&offset=100", false)
+}

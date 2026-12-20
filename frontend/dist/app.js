@@ -198,7 +198,7 @@ function searchMessages() {
     msg.hidden = !matches;
     if (matches) count++;
   }
-  $("message-results").textContent = query ? `${count} ${count === 1 ? "risultato" : "risultati"} nei messaggi caricati` : "Solo messaggi caricati (ultimi 50 e nuovi arrivi)";
+  $("message-results").textContent = query ? `${count} ${count === 1 ? "risultato" : "risultati"} nei messaggi caricati` : "Solo messaggi caricati (cronologia caricata e nuovi arrivi)";
 }
 
 function resetMessageSearch() {
@@ -207,7 +207,7 @@ function resetMessageSearch() {
 }
 
 
-function appendMsg(m) {
+function appendMsg(m, before = null) {
   if (!claimMessage(state.seen, m)) return;
   const log = $("log");
   const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -236,9 +236,9 @@ function appendMsg(m) {
   appendText(body, m.body); // solo per mostrarlo: il testo inviato non cambia
   div.append(hdr, body);
   div.dataset.searchText = (m.body || "").toLocaleLowerCase("it");
-  log.append(div);
+  log.insertBefore(div, before);
   if ($("message-query").value.trim()) searchMessages();
-  if (stick || m.fromMe) log.scrollTop = log.scrollHeight;
+  if (!before && (stick || m.fromMe)) log.scrollTop = log.scrollHeight;
 }
 
 // Le bozze stanno con il loro account e la loro chat: un testo scritto per
@@ -262,7 +262,24 @@ function saveDraft() {
   ta.value = "";
 }
 
+let historyPage = null;
+async function loadOlder() {
+ const h = historyPage, log = $("log");
+ if (!h || h.busy || h.done || state.current !== h.id || state.session !== h.session) return;
+ h.busy = true;
+ try {
+  const msgs = await api.MessagesPage(h.session, h.id, 50, h.offset) || [];
+  if (historyPage !== h || state.current !== h.id || state.session !== h.session) return;
+  const height = log.scrollHeight, top = log.scrollTop, first = log.firstChild;
+  for (const m of msgs) appendMsg(m, first);
+  h.offset += msgs.length; h.done = msgs.length < 50;
+  log.scrollTop = top + log.scrollHeight - height;
+ } catch(e) { if (historyPage === h) fail("cronologia", e); }
+ finally { h.busy = false; }
+}
+
 async function openChat(id) {
+ const h = historyPage = {session: state.session, id, offset: 0, busy: true, done: false};
   saveDraft();
   state.current = id;
   const k = draftKey(state.session, id);
@@ -286,11 +303,12 @@ async function openChat(id) {
   const session = state.session;
   try {
     const msgs = (await api.Messages(session, id, 50)) || [];
-    if (state.current !== id || state.session !== session) return;
+    if (historyPage !== h || state.current !== id || state.session !== session) return;
+    h.offset = msgs.length; h.done = msgs.length < 50; h.busy = false;
     for (const m of msgs) appendMsg(m);
     $("log").scrollTop = $("log").scrollHeight;
     api.MarkSeen(session, id).catch((e) => console.warn("sendSeen", e));
-  } catch (e) { fail("messaggi", e); }
+  } catch (e) { if (historyPage === h) { h.busy = false; fail("messaggi", e); } }
 }
 
 async function send(ev) {
@@ -703,6 +721,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("text").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("compose").requestSubmit(); }
   });
+  $("log").addEventListener("scroll", () => { if ($("log").scrollTop < 40) loadOlder(); });
   $("search").addEventListener("input", renderChats);
   $("message-query").addEventListener("input", searchMessages);
   $("message-query").addEventListener("keydown", (ev) => {
