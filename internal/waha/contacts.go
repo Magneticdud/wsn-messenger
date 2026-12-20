@@ -80,6 +80,10 @@ func (b *ContactBook) identity(ctx context.Context, c *Client, gen uint64) (*Ses
 				b.retry = make(map[string]time.Time)
 			}
 			b.retry[c.Session] = b.clock().Add(identityRetryAfter)
+			if b.gen == nil {
+				b.gen = make(map[string]uint64)
+			}
+			b.gen[c.Session]++
 		}
 		b.mu.Unlock()
 	}
@@ -126,6 +130,9 @@ func (b *ContactBook) load(ctx context.Context, c *Client) (map[string]contactNa
 	if callerDeadline, ok := ctx.Deadline(); ok && callerDeadline.Add(-identityTimeout).Before(deadline) {
 		// Riserva il budget della verifica anche per gli eventi (deadline 5s).
 		deadline = callerDeadline.Add(-identityTimeout)
+	}
+	if !deadline.After(time.Now()) {
+		return nil, gen
 	}
 	lctx, cancel := context.WithDeadline(ctx, deadline)
 	list, err := c.Contacts(lctx)
@@ -198,6 +205,7 @@ func (b *ContactBook) NameChats(ctx context.Context, c *Client, lids *LIDResolve
 	}
 	book, gen := b.load(ctx, c)
 	resolved := append([]ChatSummary(nil), chats...)
+	resolvedLID := false
 	for i := range resolved {
 		ch := &resolved[i]
 		if strings.HasSuffix(ch.ID, "@g.us") {
@@ -207,6 +215,7 @@ func (b *ContactBook) NameChats(ctx context.Context, c *Client, lids *LIDResolve
 		// Solo con una rubrica in cui cercare, e finché il contesto vale: un
 		// errore di contesto scaduto finirebbe nella cache condivisa dei LID.
 		if !ok && len(book) > 0 && IsLID(ch.ID) && lids != nil && ctx.Err() == nil {
+			resolvedLID = true
 			n, ok = book[lids.Resolve(ctx, c, ch.ID)]
 		}
 		switch {
@@ -216,6 +225,19 @@ func (b *ContactBook) NameChats(ctx context.Context, c *Client, lids *LIDResolve
 		default:
 			ch.Name = n.displayName()
 		}
+	}
+	// Ricontrolla il telefono dopo le risoluzioni LID, prima di esporre nomi.
+	if resolvedLID {
+		verified, err := b.identity(ctx, c, gen)
+		if err != nil || verified.Me == nil || verified.Me.ID == "" {
+			return
+		}
+		b.mu.Lock()
+		if b.gen[c.Session] == gen && b.owners[c.Session] != verified.Me.ID {
+			delete(b.entries, c.Session)
+			b.gen[c.Session]++
+		}
+		b.mu.Unlock()
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

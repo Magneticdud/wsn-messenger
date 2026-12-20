@@ -611,6 +611,15 @@ func TestConcurrentPhoneABAInvalidatesGeneration(t *testing.T) {
 }
 
 func TestNameChatsInvalidatedWhileResolvingLID(t *testing.T) {
+	testNameChatsInvalidatedWhileResolvingLID(t, false)
+}
+
+func TestNameChatsConcurrentInvalidationWhileResolvingLID(t *testing.T) {
+	testNameChatsInvalidatedWhileResolvingLID(t, true)
+}
+
+func testNameChatsInvalidatedWhileResolvingLID(t *testing.T, concurrent bool) {
+	t.Helper()
 	entered, release := make(chan struct{}), make(chan struct{})
 	var changed atomic.Bool
 	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) {
@@ -636,10 +645,38 @@ func TestNameChatsInvalidatedWhileResolvingLID(t *testing.T) {
 	go func() { b.NameChats(context.Background(), c, &lids, chats); close(done) }()
 	<-entered
 	changed.Store(true)
-	b.ParticipantName(context.Background(), c, "111@c.us")
+	if concurrent {
+		b.ParticipantName(context.Background(), c, "111@c.us")
+	}
 	close(release)
 	<-done
 	if chats[0].Name != "overview first" || chats[1].Name != "overview lid" {
 		t.Fatalf("invalidated names applied: %+v", chats)
+	}
+}
+
+func TestNoContactBudgetDoesNotCacheFailure(t *testing.T) {
+	var calls atomic.Int32
+	c := bookServer(t, &calls, nil)
+	var b ContactBook
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	b.ParticipantName(ctx, c, "111@c.us")
+	if calls.Load() != 0 {
+		t.Fatal("contacts attempted without budget")
+	}
+	if got := b.ParticipantName(context.Background(), c, "111@c.us"); got != "Mario Rossi" || calls.Load() != 1 {
+		t.Fatal("budget failure cached", got)
+	}
+}
+
+func TestIdentityFailureInvalidatesInFlightGeneration(t *testing.T) {
+	c := fakeWAHA(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, "unavailable", 500) }).WithSession("negozio")
+	var b ContactBook
+	_, _ = b.identity(context.Background(), c, 0)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.gen[c.Session] == 0 || !b.clock().Before(b.retry[c.Session]) {
+		t.Fatal("failure did not revoke in-flight readers")
 	}
 }

@@ -192,6 +192,9 @@ quella sessione. La verifica dopo la lettura usa un timeout distinto, così un
 timeout dei contatti conserva il ripiego verificato e la pausa prima del retry.
 La lettura riserva 250 ms della deadline del chiamante alla verifica finale;
 un cambio temporaneo di telefono invalida anche le altre letture in volo.
+Dopo una risoluzione LID si ricontrolla il telefono prima di applicare i nomi.
+Se manca il budget per leggere i contatti, il refresh successivo può riprovare
+subito, senza memorizzare un fallimento temporaneo.
 
 **Nomi dei contatti.** In lista il nome è quello della rubrica (una lettura in
 blocco di `GET /api/contacts/all`, tenuta in cache per 5 minuti per account); se
