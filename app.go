@@ -349,3 +349,14 @@ func (a *App) SetPresence(account, presence string) error {
 func (a *App) Recording() string {
 	return a.cfg.RecordDir
 }
+
+// SubscribePresence osserva un contatto dell'account selezionato.
+func (a *App) SubscribePresence(account, chatID string) error {
+	_, c, err := a.on(account)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := a.call()
+	defer cancel()
+	return c.SubscribePresence(ctx, chatID)
+}

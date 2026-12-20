@@ -345,3 +345,11 @@ func TestContextCancelled(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestSubscribePresence(t *testing.T) {
+	c, rec := serve(t, 201, []byte(`{}`))
+	if err := c.SubscribePresence(context.Background(), "123@c.us"); err != nil {
+		t.Fatal(err)
+	}
+	checkCommon(t, rec, "POST", "/api/negozio/presence/123@c.us/subscribe", "", false)
+}
