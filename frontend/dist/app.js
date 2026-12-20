@@ -18,6 +18,7 @@ const state = {
   ready: false,     // account iniziale già scelto (serve WAHA raggiungibile)
   presences: new Map(),
   subscribed: new Set(),
+  subscriptionTimers: new Set(),
   chats: [],        // ChatSummary da WAHA
   chatsGen: 0,      // sale a ogni azzeramento: scarta i caricamenti partiti prima
   meId: "",         // identità (me.id) vista per la sessione scelta, "" se nessuna
@@ -116,25 +117,25 @@ function renderChats() {
     heading.textContent = `${title} (${contacts.length})`;
     ul.append(heading);
     for (const c of contacts) {
-    const li = document.createElement("li");
-    li.dataset.id = c.id;
-    li.classList.toggle("active", c.id === state.current);
-    li.classList.toggle("unread", state.unread.has(c.id));
-    const dot = document.createElement("span");
-    dot.className = "dot" + (isGroup(c.id) ? " group" : state.presences.get(c.id) ? "" : " offline");
-    const who = document.createElement("div");
-    who.className = "who";
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = c.name || displayId(c.id);
-    const last = document.createElement("div");
-    last.className = "last";
-    appendText(last, preview(c.lastMessage));
-    who.append(name, last);
-    li.append(dot, who);
-    li.addEventListener("dblclick", () => openChat(c.id));
-    li.addEventListener("click", () => openChat(c.id));
-    ul.append(li);
+      const li = document.createElement("li");
+      li.dataset.id = c.id;
+      li.classList.toggle("active", c.id === state.current);
+      li.classList.toggle("unread", state.unread.has(c.id));
+      const dot = document.createElement("span");
+      dot.className = "dot" + (isGroup(c.id) ? " group" : state.presences.get(c.id) ? "" : " offline");
+      const who = document.createElement("div");
+      who.className = "who";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = c.name || displayId(c.id);
+      const last = document.createElement("div");
+      last.className = "last";
+      appendText(last, preview(c.lastMessage));
+      who.append(name, last);
+      li.append(dot, who);
+      li.addEventListener("dblclick", () => openChat(c.id));
+      li.addEventListener("click", () => openChat(c.id));
+      ul.append(li);
     }
   }
 }
@@ -153,15 +154,28 @@ async function loadChats() {
 
 function subscribeContacts() {
   const session = state.session, gen = state.chatsGen;
-    for (const c of state.chats) {
-      if (isGroup(c.id) || state.subscribed.has(c.id)) continue;
-      state.subscribed.add(c.id);
-      api.SubscribePresence(session, c.id).catch(err => {
-        if (session !== state.session || gen !== state.chatsGen) return;
-        state.subscribed.delete(c.id);
-        fail("presenza contatto", err);
-      });
-    }
+  const current = () => session === state.session && gen === state.chatsGen;
+  function subscribe(id, retry) {
+    if (!current()) return;
+    api.SubscribePresence(session, id).catch(err => {
+      if (!current()) return;
+      if (retry) {
+        const timer = setTimeout(() => {
+          state.subscriptionTimers.delete(timer);
+          subscribe(id, false);
+        }, 2000);
+        state.subscriptionTimers.add(timer);
+        return;
+      }
+      state.subscribed.delete(id);
+      fail("presenza contatto", err);
+    });
+  }
+  for (const c of state.chats) {
+    if (isGroup(c.id) || state.subscribed.has(c.id)) continue;
+    state.subscribed.add(c.id);
+    subscribe(c.id, true);
+  }
 }
 
 // Porta in cima la chat e aggiorna l'anteprima quando arriva un messaggio.
@@ -446,6 +460,8 @@ function resetConvo() {
   state.chatsGen++;
   state.presences.clear();
   state.subscribed.clear();
+  for (const timer of state.subscriptionTimers) clearTimeout(timer);
+  state.subscriptionTimers.clear();
   state.seen.clear();
   state.unread.clear();
   for (const el of ["convo-head", "log", "compose", "message-search", "typing"]) $(el).classList.add("hidden");
