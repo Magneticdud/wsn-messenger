@@ -181,6 +181,21 @@ alla lista contatti, che segna lo stato di ogni account (🟢 collegato,
 *➕ Nuovo account…* crea e avvia una sessione nuova: il nome può contenere
 lettere senza accenti, cifre, `-` e `_`.
 
+I nomi vengono applicati solo se la generazione della rubrica è ancora corrente,
+anche dopo una risoluzione LID in volo; se cambia, tutta la lista mantiene
+i nomi dell’overview. Nessun mutex resta occupato durante richieste di rete.
+La cache della rubrica verifica `me.id` prima di ogni uso: un cambio di telefono
+scarta i nomi precedenti e le letture ancora in volo. Se l’identità non è
+verificabile, restano solo i nomi dell’overview. Ogni verifica ha un limite di
+250 ms; dopo un fallimento si saltano i nomi della rubrica per 5 secondi per
+quella sessione. La verifica dopo la lettura usa un timeout distinto, così un
+timeout dei contatti conserva il ripiego verificato e la pausa prima del retry.
+La lettura riserva 250 ms della deadline del chiamante alla verifica finale;
+un cambio temporaneo di telefono invalida anche le altre letture in volo.
+Dopo una risoluzione LID si ricontrolla il telefono prima di applicare i nomi.
+Se manca il budget per leggere i contatti, il refresh successivo può riprovare
+subito, senza memorizzare un fallimento temporaneo.
+
 **Nomi dei contatti.** In lista il nome è quello della rubrica (una lettura in
 blocco di `GET /api/contacts/all`, tenuta in cache per 5 minuti per account); se
 manca si usa il nome dell'overview, poi il nome che il contatto si è dato
