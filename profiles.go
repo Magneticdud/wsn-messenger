@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -39,11 +40,6 @@ func (a *App) checkDevice(p deviceProfile) error {
 	if u.Scheme != "https" && !(local && u.Scheme == "http") {
 		return errors.New("usa HTTPS per WAHA remoto")
 	}
-	for _, name := range a.Profiles() {
-		if strings.EqualFold(name, p.Name) {
-			return errors.New("profilo già presente")
-		}
-	}
 	return nil
 }
 
@@ -67,12 +63,26 @@ func (a *App) loadDevices() error {
 	if err != nil {
 		return err
 	}
+	seen := map[string]bool{}
+	a.conflicts = map[string]bool{}
 	for _, p := range list {
+		key := strings.ToLower(p.Name)
+		if seen[key] {
+			return errors.New("profilo duplicato in devices.json")
+		}
+		seen[key] = true
 		if err := a.checkDevice(p); err != nil {
 			return fmt.Errorf("devices.json: %w", err)
 		}
 		if p.KeyID == "" || p.APIKey == "" {
 			return errors.New("credenziali mancanti in devices.json")
+		}
+		// Conserva anche le voci inattive nello snapshot per i salvataggi successivi.
+		if a.hasProfile(p.Name) {
+			a.conflicts[key] = true
+			a.managed = append(a.managed, p)
+			slog.Warn("profilo dispositivo sospeso: rinomina il profilo statico e riavvia WSN", "profilo", p.Name)
+			continue
 		}
 		a.activate(p)
 	}
@@ -87,11 +97,15 @@ func (a *App) saveDevices(list []deviceProfile) error {
 	}
 	// Il mutex di App copre solo questa istanza. Evita che una seconda
 	// istanza ripristini un profilo già rimosso o perda una nuova chiave.
-	lock := path + ".lock"
-	if err := os.Mkdir(lock, 0700); err != nil {
+	// Il sistema operativo rilascia il blocco anche in caso di crash.
+	lock, err := os.OpenFile(path+".lck", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := lockDevices(lock); err != nil {
 		return fmt.Errorf("blocco devices.json: %w", err)
 	}
-	defer os.Remove(lock)
 	current, err := readDevices()
 	if err != nil {
 		return err
@@ -136,6 +150,15 @@ func (a *App) activate(p deviceProfile) {
 	}
 }
 
+func (a *App) hasProfile(name string) bool {
+	for _, existing := range a.Profiles() {
+		if strings.EqualFold(name, existing) {
+			return true
+		}
+	}
+	return false
+}
+
 // AddDeviceProfile restituisce l'ID pubblico della chiave per la revoca.
 func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, error) {
 	a.edit.Lock()
@@ -143,6 +166,12 @@ func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, er
 	p := deviceProfile{Profile: config.Profile{Name: name, BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/")}, Session: session}
 	if err := a.checkDevice(p); err != nil {
 		return "", err
+	}
+	if a.hasProfile(name) {
+		return "", errors.New("profilo già presente")
+	}
+	if strings.TrimSpace(admin) == "" {
+		return "", errors.New("chiave admin mancante")
 	}
 	ctx, cancel := a.call()
 	defer cancel()
@@ -155,7 +184,7 @@ func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, er
 		if p.KeyID != "" {
 			return "", fmt.Errorf("%w; revoca la chiave %s su WAHA", err, p.KeyID)
 		}
-		return "", err
+		return "", fmt.Errorf("%w. WAHA potrebbe aver creato una chiave per la sessione %q. Controlla le chiavi attive nella dashboard e revoca solo quella indesiderata dopo averla identificata", err, session)
 	}
 	a.activate(p)
 	return p.KeyID, nil
@@ -165,6 +194,9 @@ func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, er
 func (a *App) RemoveDeviceProfile(name string) (string, error) {
 	a.edit.Lock()
 	defer a.edit.Unlock()
+	if a.conflicts[strings.ToLower(name)] {
+		return "", errors.New("profilo dispositivo sospeso per conflitto con un profilo statico")
+	}
 	for i, p := range a.managed {
 		if p.Name != name {
 			continue
@@ -176,7 +208,7 @@ func (a *App) RemoveDeviceProfile(name string) (string, error) {
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		j := len(a.cfg.Profiles) + i
+		j := slices.IndexFunc(a.profiles, func(s *server) bool { return s.name == name && s.session != "" })
 		if stop := a.profiles[j].cancel; stop != nil {
 			stop()
 		}

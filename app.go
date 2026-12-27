@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -23,13 +24,14 @@ import (
 // volo durante un cambio di account non può finire sull'account sbagliato.
 // Gli eventi arrivano da tutte le sessioni di tutti i profili.
 type App struct {
-	mu       sync.RWMutex
-	edit     sync.Mutex
-	managed  []deviceProfile
-	running  bool
-	ctx      context.Context
-	cfg      config.Config
-	profiles []*server
+	mu        sync.RWMutex
+	edit      sync.Mutex
+	managed   []deviceProfile
+	conflicts map[string]bool
+	running   bool
+	ctx       context.Context
+	cfg       config.Config
+	profiles  []*server
 }
 
 // server è un profilo collegato: client senza sessione (la mette on()) e
@@ -92,10 +94,19 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 
+// La rimozione prende il lock in scrittura prima di annullare il listener.
+func (a *App) emit(ctx context.Context, event string, args ...any) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if ctx.Err() == nil {
+		runtime.EventsEmit(ctx, event, args...)
+	}
+}
+
 func (a *App) listen(ctx context.Context, srv *server) {
 	_ = srv.base.WithSession("*").Listen(ctx, func(ev waha.Event) {
-		// Si registra tutto, anche gli eventi con una sessione inattesa:
-		// lo scopo delle registrazioni è vedere i payload veri.
+		// I profili dispositivo scartano eventi estranei prima della registrazione.
+		// Per i profili statici conserviamo anche i payload inattesi.
 		if ctx.Err() != nil || (srv.session != "" && ev.Session != srv.session) {
 			return
 		}
@@ -115,15 +126,9 @@ func (a *App) listen(ctx context.Context, srv *server) {
 		payload := srv.lids.PhonePayload(lctx, c, ev.Event, ev.Payload)
 		payload = srv.book.NamePayload(lctx, c, ev.Event, payload)
 		cancel()
-		if ctx.Err() != nil {
-			return
-		}
-		runtime.EventsEmit(ctx, "waha:event", ev.Event, config.AccountID(srv.name, ev.Session), payload)
+		a.emit(ctx, "waha:event", ev.Event, config.AccountID(srv.name, ev.Session), payload)
 	}, func(state string) {
-		if ctx.Err() != nil {
-			return
-		}
-		runtime.EventsEmit(ctx, "waha:ws", state, srv.name)
+		a.emit(ctx, "waha:ws", state, srv.name)
 	})
 }
 
@@ -143,11 +148,11 @@ func (a *App) on(account string) (*server, *waha.Client, error) {
 	if srv == nil {
 		return nil, nil, errProfile
 	}
-	if srv.session != "" && session != srv.session {
-		return nil, nil, errSessionName
-	}
 	if !waha.ValidSessionName(session) {
 		return nil, nil, errSessionName
+	}
+	if srv.session != "" && session != srv.session {
+		return nil, nil, fmt.Errorf("la sessione %q non appartiene al profilo %q", session, profile)
 	}
 	return srv, srv.base.WithSession(session), nil
 }
@@ -199,7 +204,8 @@ func (a *App) ProfileSessions(profile string) ([]Account, error) {
 func (a *App) DefaultSession() string {
 	if !a.cfg.SessionFromEnv {
 		if last := config.LoadState().LastSession; last != "" {
-			if _, _, err := a.on(last); err == nil {
+			profile, _ := a.cfg.SplitAccount(last)
+			if _, _, err := a.on(last); err == nil && !a.conflicts[strings.ToLower(profile)] {
 				return a.account(last)
 			}
 		}

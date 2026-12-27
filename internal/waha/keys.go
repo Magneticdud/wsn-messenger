@@ -60,7 +60,7 @@ func (c *Client) CreateSessionKey(ctx context.Context) (id, key string, err erro
 		Key   string `json:"key"`
 	}
 	if err := client.do(ctx, http.MethodPost, "/api/keys", nil, body, &result); err != nil {
-		return "", "", keyError(err)
+		return result.ID, "", keyError(err)
 	}
 	if result.ID == "" || result.Key == "" || result.Key == c.APIKey || result.Session != c.Session || result.Admin == nil || *result.Admin || !result.Active {
 		return result.ID, "", errors.New("chiave WAHA non valida per la sessione")

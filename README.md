@@ -154,8 +154,17 @@ Accanto a `config.json`, `devices.json` contiene le chiavi dedicate **in
 chiaro** (permessi 0600 su Unix) e i relativi ID. Non condividerlo.
 La rimozione locale restituisce l’ID per la revoca nella dashboard WAHA.
 Anche se il salvataggio fallisce dopo l’emissione, revoca la chiave indicata
-nell’errore. Se un arresto improvviso lascia la cartella
-`devices.json.lock`, rimuovila solo dopo aver chiuso tutte le istanze.
+nell’errore. Se manca l’ID perché la risposta non è arrivata, controlla
+le chiavi attive della sessione prima di riprovare. Revoca solo la chiave
+che hai identificato come indesiderata.
+
+Il sistema operativo rilascia il blocco di scrittura alla chiusura del
+processo, anche dopo un arresto anomalo. Lascia al suo posto `devices.json.lck`.
+Se due profili hanno lo stesso nome (anche con maiuscole diverse), WSN
+mantiene attivo il profilo statico, sospende quello in `devices.json`
+e ignora l’ultimo account ricordato con quel nome. Per riattivare il
+dispositivo, rinomina il profilo statico e aggiorna gli eventuali riferimenti
+in `config.json` o `WAHA_SESSION`, poi riavvia WSN.
 
 Una chiave limitata protegge da chi ha *solo la chiave*, non da chi controlla
 la macchina o il volume di WAHA: chi ha i file della sessione ne ha una copia.
