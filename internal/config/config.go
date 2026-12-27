@@ -43,6 +43,8 @@ const LegacyProfile = "waha"
 
 var profileName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
+func ValidProfileName(name string) bool { return profileName.MatchString(name) }
+
 // Path è il percorso del file di configurazione.
 func Path() string {
 	dir, err := os.UserConfigDir()
@@ -98,7 +100,7 @@ func (c *Config) normalize() error {
 	seen := map[string]bool{}
 	for i := range c.Profiles {
 		p := &c.Profiles[i]
-		if !profileName.MatchString(p.Name) {
+		if !ValidProfileName(p.Name) {
 			return fmt.Errorf("profilo %d: nome %q non valido (lettere, cifre, - e _, al massimo 32)", i+1, p.Name)
 		}
 		// Il nome è anche la sottocartella delle registrazioni: su un disco

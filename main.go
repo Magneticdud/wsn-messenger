@@ -29,6 +29,9 @@ func main() {
 		log.Fatalf("config (%s): %v", config.Path(), err)
 	}
 	app := NewApp(cfg)
+	if err := app.loadDevices(); err != nil {
+		log.Fatal(err)
+	}
 	err = wails.Run(&options.App{
 		Title:            "wsn messenger",
 		Width:            820,

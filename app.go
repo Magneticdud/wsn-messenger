@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -22,19 +24,26 @@ import (
 // volo durante un cambio di account non può finire sull'account sbagliato.
 // Gli eventi arrivano da tutte le sessioni di tutti i profili.
 type App struct {
-	ctx      context.Context
-	cfg      config.Config
-	profiles []*server
+	mu        sync.RWMutex
+	edit      sync.Mutex
+	managed   []deviceProfile
+	conflicts map[string]bool
+	running   bool
+	ctx       context.Context
+	cfg       config.Config
+	profiles  []*server
 }
 
 // server è un profilo collegato: client senza sessione (la mette on()) e
 // cache dei LID. Ogni server ha la sua cache: i dati non passano da uno all'altro.
 type server struct {
-	name string
-	base *waha.Client
-	lids waha.LIDResolver   // LID → numero, per non mostrare i LID come telefoni
-	book waha.ContactBook   // rubrica dei contatti, per i nomi in lista
-	rec  *recorder.Recorder // nil se non si registra
+	cancel  context.CancelFunc
+	session string
+	name    string
+	base    *waha.Client
+	lids    waha.LIDResolver   // LID → numero, per non mostrare i LID come telefoni
+	book    waha.ContactBook   // rubrica dei contatti, per i nomi in lista
+	rec     *recorder.Recorder // nil se non si registra
 }
 
 func NewApp(cfg config.Config) *App {
@@ -60,6 +69,8 @@ func recordDir(cfg config.Config, profile string) string {
 }
 
 func (a *App) server(name string) *server {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	for _, s := range a.profiles {
 		if s.name == name {
 			return s
@@ -74,16 +85,31 @@ func (a *App) server(name string) *server {
 // dell'account scelto. Lo stato del WebSocket arriva come "waha:ws" (stato, profilo).
 // Con una chiave limitata a una sessione, WAHA restringe "*" a quella sessione.
 func (a *App) startup(ctx context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.ctx = ctx
+	a.running = true
 	for _, srv := range a.profiles {
-		go a.listen(ctx, srv)
+		a.connect(srv)
+	}
+}
+
+// La rimozione prende il lock in scrittura prima di annullare il listener.
+func (a *App) emit(ctx context.Context, event string, args ...any) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if ctx.Err() == nil {
+		runtime.EventsEmit(ctx, event, args...)
 	}
 }
 
 func (a *App) listen(ctx context.Context, srv *server) {
 	_ = srv.base.WithSession("*").Listen(ctx, func(ev waha.Event) {
-		// Si registra tutto, anche gli eventi con una sessione inattesa:
-		// lo scopo delle registrazioni è vedere i payload veri.
+		// I profili dispositivo scartano eventi estranei prima della registrazione.
+		// Per i profili statici conserviamo anche i payload inattesi.
+		if ctx.Err() != nil || (srv.session != "" && ev.Session != srv.session) {
+			return
+		}
 		if srv.rec != nil {
 			if _, err := srv.rec.Save(ev); err != nil {
 				slog.Error("record", "profile", srv.name, "err", err)
@@ -100,9 +126,9 @@ func (a *App) listen(ctx context.Context, srv *server) {
 		payload := srv.lids.PhonePayload(lctx, c, ev.Event, ev.Payload)
 		payload = srv.book.NamePayload(lctx, c, ev.Event, payload)
 		cancel()
-		runtime.EventsEmit(ctx, "waha:event", ev.Event, config.AccountID(srv.name, ev.Session), payload)
+		a.emit(ctx, "waha:event", ev.Event, config.AccountID(srv.name, ev.Session), payload)
 	}, func(state string) {
-		runtime.EventsEmit(ctx, "waha:ws", state, srv.name)
+		a.emit(ctx, "waha:ws", state, srv.name)
 	})
 }
 
@@ -125,11 +151,16 @@ func (a *App) on(account string) (*server, *waha.Client, error) {
 	if !waha.ValidSessionName(session) {
 		return nil, nil, errSessionName
 	}
+	if srv.session != "" && session != srv.session {
+		return nil, nil, fmt.Errorf("la sessione %q non appartiene al profilo %q", session, profile)
+	}
 	return srv, srv.base.WithSession(session), nil
 }
 
 // Profiles elenca i nomi dei profili, nell'ordine del config.
 func (a *App) Profiles() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	names := make([]string, len(a.profiles))
 	for i, s := range a.profiles {
 		names[i] = s.name
@@ -160,6 +191,9 @@ func (a *App) ProfileSessions(profile string) ([]Account, error) {
 	}
 	out := make([]Account, 0, len(list))
 	for _, s := range list {
+		if srv.session != "" && s.Name != srv.session {
+			continue
+		}
 		out = append(out, Account{ID: config.AccountID(srv.name, s.Name), Profile: srv.name, SessionInfo: s})
 	}
 	return out, nil
@@ -170,7 +204,8 @@ func (a *App) ProfileSessions(profile string) ([]Account, error) {
 func (a *App) DefaultSession() string {
 	if !a.cfg.SessionFromEnv {
 		if last := config.LoadState().LastSession; last != "" {
-			if _, _, err := a.on(last); err == nil {
+			profile, _ := a.cfg.SplitAccount(last)
+			if _, _, err := a.on(last); err == nil && !a.conflicts[strings.ToLower(profile)] {
 				return a.account(last)
 			}
 		}
