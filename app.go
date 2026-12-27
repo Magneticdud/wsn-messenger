@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -22,6 +23,10 @@ import (
 // volo durante un cambio di account non può finire sull'account sbagliato.
 // Gli eventi arrivano da tutte le sessioni di tutti i profili.
 type App struct {
+	mu       sync.RWMutex
+	edit     sync.Mutex
+	managed  []deviceProfile
+	running  bool
 	ctx      context.Context
 	cfg      config.Config
 	profiles []*server
@@ -30,11 +35,13 @@ type App struct {
 // server è un profilo collegato: client senza sessione (la mette on()) e
 // cache dei LID. Ogni server ha la sua cache: i dati non passano da uno all'altro.
 type server struct {
-	name string
-	base *waha.Client
-	lids waha.LIDResolver   // LID → numero, per non mostrare i LID come telefoni
-	book waha.ContactBook   // rubrica dei contatti, per i nomi in lista
-	rec  *recorder.Recorder // nil se non si registra
+	cancel  context.CancelFunc
+	session string
+	name    string
+	base    *waha.Client
+	lids    waha.LIDResolver   // LID → numero, per non mostrare i LID come telefoni
+	book    waha.ContactBook   // rubrica dei contatti, per i nomi in lista
+	rec     *recorder.Recorder // nil se non si registra
 }
 
 func NewApp(cfg config.Config) *App {
@@ -60,6 +67,8 @@ func recordDir(cfg config.Config, profile string) string {
 }
 
 func (a *App) server(name string) *server {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	for _, s := range a.profiles {
 		if s.name == name {
 			return s
@@ -74,9 +83,12 @@ func (a *App) server(name string) *server {
 // dell'account scelto. Lo stato del WebSocket arriva come "waha:ws" (stato, profilo).
 // Con una chiave limitata a una sessione, WAHA restringe "*" a quella sessione.
 func (a *App) startup(ctx context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.ctx = ctx
+	a.running = true
 	for _, srv := range a.profiles {
-		go a.listen(ctx, srv)
+		a.connect(srv)
 	}
 }
 
@@ -84,6 +96,9 @@ func (a *App) listen(ctx context.Context, srv *server) {
 	_ = srv.base.WithSession("*").Listen(ctx, func(ev waha.Event) {
 		// Si registra tutto, anche gli eventi con una sessione inattesa:
 		// lo scopo delle registrazioni è vedere i payload veri.
+		if ctx.Err() != nil || (srv.session != "" && ev.Session != srv.session) {
+			return
+		}
 		if srv.rec != nil {
 			if _, err := srv.rec.Save(ev); err != nil {
 				slog.Error("record", "profile", srv.name, "err", err)
@@ -100,8 +115,14 @@ func (a *App) listen(ctx context.Context, srv *server) {
 		payload := srv.lids.PhonePayload(lctx, c, ev.Event, ev.Payload)
 		payload = srv.book.NamePayload(lctx, c, ev.Event, payload)
 		cancel()
+		if ctx.Err() != nil {
+			return
+		}
 		runtime.EventsEmit(ctx, "waha:event", ev.Event, config.AccountID(srv.name, ev.Session), payload)
 	}, func(state string) {
+		if ctx.Err() != nil {
+			return
+		}
 		runtime.EventsEmit(ctx, "waha:ws", state, srv.name)
 	})
 }
@@ -122,6 +143,9 @@ func (a *App) on(account string) (*server, *waha.Client, error) {
 	if srv == nil {
 		return nil, nil, errProfile
 	}
+	if srv.session != "" && session != srv.session {
+		return nil, nil, errSessionName
+	}
 	if !waha.ValidSessionName(session) {
 		return nil, nil, errSessionName
 	}
@@ -130,6 +154,8 @@ func (a *App) on(account string) (*server, *waha.Client, error) {
 
 // Profiles elenca i nomi dei profili, nell'ordine del config.
 func (a *App) Profiles() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
 	names := make([]string, len(a.profiles))
 	for i, s := range a.profiles {
 		names[i] = s.name
@@ -160,6 +186,9 @@ func (a *App) ProfileSessions(profile string) ([]Account, error) {
 	}
 	out := make([]Account, 0, len(list))
 	for _, s := range list {
+		if srv.session != "" && s.Name != srv.session {
+			continue
+		}
 		out = append(out, Account{ID: config.AccountID(srv.name, s.Name), Profile: srv.name, SessionInfo: s})
 	}
 	return out, nil

@@ -121,21 +121,41 @@ Le chiavi restano in chiaro in `config.json`: tienilo con permessi `0600`.
 
 ### Chiavi limitate a una sessione
 
-Il sorgente di WAHA ha anche chiavi che valgono **per una sola sessione**
-(`POST /api/keys`, da fare con la chiave di amministratore). Secondo il sorgente,
-con una chiave così WAHA elenca solo quella sessione e il WebSocket restringe `*`
-a quella sessione; non può creare altri account, e di default non può cancellare
-la sessione. wsn le usa senza configurazione speciale: basta metterla come
-`apiKey` del profilo.
-
-> **Non ancora verificato** su un'istanza WAHA vera, né da quale versione di WAHA
-> le chiavi limitate esistono: vedi #51.
+WAHA supporta [chiavi per sessione dalla versione 2026.1](https://waha.devlike.pro/blog/waha-2026-1/).
+Per ogni dispositivo crea una chiave distinta con la chiave admin e metti
+solo il valore di `key` restituito nel campo `apiKey` del profilo.
+Conserva l’ID per identificare la chiave nella dashboard. Sia la risposta
+di creazione sia l’elenco `GET /api/keys` possono contenere segreti.
 
 ```sh
 curl -X POST http://127.0.0.1:3001/api/keys -H "X-Api-Key: $ADMIN_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"isAdmin": false, "session": "default", "isActive": true}'
+  -d '{"isAdmin":false,"session":"default","isActive":true,"actions":{"read":true,"send":true,"control":true,"setting":false,"app":false,"delete":false}}'
 ```
+
+Verificato su WAHA Core 2026.11.1 con NOWEB (#51). Con due sessioni,
+la chiave elenca solo la propria, può avviarla e riceve il suo evento
+di stato sul WebSocket con `session=*`. WAHA rifiuta la lettura dell’altra
+sessione e dell’elenco delle chiavi. Il test non abbina telefoni.
+
+Per ripetere la prova usa **solo un server vuoto usa e getta**. Imposta
+`WSN_TEST_DISPOSABLE_WAHA` all’URL del server e `WSN_TEST_ADMIN` alla sua
+chiave admin, poi esegui `go test ./internal/waha -run TestDisposableWAHAKeys -count=1 -v`.
+Il test crea e avvia le sessioni `one` e `two` ed emette una chiave.
+Elimina il container e i dati temporanei dopo la prova.
+
+Il backend Wails espone `AddDeviceProfile(nome, url, sessione, admin)`
+e `RemoveDeviceProfile(nome)`. L’interfaccia grafica per questi comandi è
+ancora da realizzare. Per aggiungere profili usa HTTPS (HTTP ammesso su
+localhost e IP di loopback). Il backend verifica la chiave e attiva il
+profilo senza riavvio. I profili manuali continuano a funzionare come prima.
+
+Accanto a `config.json`, `devices.json` contiene le chiavi dedicate **in
+chiaro** (permessi 0600 su Unix) e i relativi ID. Non condividerlo.
+La rimozione locale restituisce l’ID per la revoca nella dashboard WAHA.
+Anche se il salvataggio fallisce dopo l’emissione, revoca la chiave indicata
+nell’errore. Se un arresto improvviso lascia la cartella
+`devices.json.lock`, rimuovila solo dopo aver chiuso tutte le istanze.
 
 Una chiave limitata protegge da chi ha *solo la chiave*, non da chi controlla
 la macchina o il volume di WAHA: chi ha i file della sessione ne ha una copia.
