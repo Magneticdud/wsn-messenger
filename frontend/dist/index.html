@@ -23,6 +23,7 @@
       <div class="account">
         <label for="account">Account</label>
         <select id="account" title="Numero di telefono (sessione WAHA), raggruppati per server"></select>
+        <button id="manage" class="send" disabled>Chiavi…</button>
       </div>
       <div class="search"><input id="search" type="search" placeholder="Cerca un contatto..."></div>
       <div class="group-title">▾ Conversazioni <span id="chat-count"></span></div>
@@ -59,6 +60,27 @@
       </form>
     </main>
   </div>
+
+  <dialog id="devices" class="window" aria-labelledby="devices-title">
+    <div class="window-title" id="devices-title">Gestisci chiavi</div>
+    <div class="window-body">
+      <strong>Profili su questo dispositivo</strong>
+      <div id="device-list"></div>
+      <p id="device-result" role="status"></p>
+      <form id="device-form" autocomplete="off">
+        <strong>Collega una sessione esistente</strong>
+        <p>Verifica l’indirizzo del server prima di inviare la chiave admin. WSN la usa una volta sola e salva in chiaro solo la chiave limitata.</p>
+        <label class="row">Profilo <input id="device-name" placeholder="es. Ufficio" required pattern="[A-Za-z0-9_\-]{1,32}"></label>
+        <label class="row">Server WAHA <input id="device-url" type="url" required placeholder="https://waha.example.org"></label>
+        <label class="row">Sessione <input id="device-session" required placeholder="es. default" pattern="[A-Za-z0-9_\-]{1,54}"></label>
+        <label class="row">Chiave admin <input id="device-admin" type="password" autocomplete="off" required></label>
+        <div class="actions">
+          <button type="submit" class="send">Crea chiave e collega</button>
+          <button type="button" class="send" id="devices-close">Chiudi</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
 
   <!-- Collegamento di un account: avvio della sessione, QR o codice, nuovo account -->
   <div class="overlay hidden" id="pair">
@@ -106,6 +128,7 @@
 
         <div class="actions">
           <button type="button" id="start" class="send hidden">Avvia sessione</button>
+          <button type="button" id="pair-manage" class="send">Gestisci chiavi…</button>
           <button type="button" id="pair-close" class="send">Chiudi</button>
         </div>
       </div>

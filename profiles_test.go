@@ -74,6 +74,9 @@ func TestDeviceProfiles(t *testing.T) {
 		t.Fatal("permessi", err)
 	}
 	for _, app := range []*App{a, newApp()} {
+		if got := app.DeviceProfiles(); len(got) != 1 || got[0] != (DeviceInfo{"desk", "one", "device1"}) {
+			t.Fatal(got)
+		}
 		if _, _, err := app.on("desk/two"); err == nil || !strings.Contains(err.Error(), "desk") || !strings.Contains(err.Error(), "two") {
 			t.Fatal("altra sessione")
 		}

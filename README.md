@@ -144,11 +144,12 @@ chiave admin, poi esegui `go test ./internal/waha -run TestDisposableWAHAKeys -c
 Il test crea e avvia le sessioni `one` e `two` ed emette una chiave.
 Elimina il container e i dati temporanei dopo la prova.
 
-Il backend Wails espone `AddDeviceProfile(nome, url, sessione, admin)`
-e `RemoveDeviceProfile(nome)`. L’interfaccia grafica per questi comandi è
-ancora da realizzare. Per aggiungere profili usa HTTPS (HTTP ammesso su
-localhost e IP di loopback). Il backend verifica la chiave e attiva il
-profilo senza riavvio. I profili manuali continuano a funzionare come prima.
+Apri **Account → Chiavi…** oppure **Gestisci chiavi…** nella finestra di
+accesso. Indica un nome di profilo nuovo, il server WAHA, una sessione già
+esistente e la chiave admin. WSN usa la chiave admin una volta sola senza
+salvarla e apre subito il nuovo account. Usa HTTPS (HTTP ammesso su
+localhost e IP di loopback). **Scollega** rimuove solo il profilo locale.
+I profili manuali continuano a funzionare come prima.
 
 Accanto a `config.json`, `devices.json` contiene le chiavi dedicate **in
 chiaro** (permessi 0600 su Unix) e i relativi ID. Non condividerlo.

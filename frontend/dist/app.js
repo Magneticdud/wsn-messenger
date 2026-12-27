@@ -8,9 +8,9 @@ const $ = (id) => document.getElementById(id);
 const state = {
   session: "",      // account scelto: "profilo/sessione"
   sessions: [],     // Account (SessionInfo + id e profilo) di tutti i profili
-  byProfile: {},    // account per profilo, come li ha dati l'ultimo elenco
+  byProfile: Object.create(null),    // account per profilo, come li ha dati l'ultimo elenco
   profiles: [],     // nomi dei profili (server WAHA), nell'ordine del config
-  down: {},         // profili che non hanno risposto all'ultimo elenco: nome → errore
+  down: Object.create(null),         // profili che non hanno risposto all'ultimo elenco: nome → errore
   otherUnread: {},  // messaggi arrivati sugli altri account, per nome
   pairView: "",     // vista aperta nella finestra di collegamento
   pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
@@ -389,6 +389,96 @@ function stopTyping() {
   state.typingOn = false;
 }
 
+// ---------- chiavi di sessione ----------
+const devices = new Map();
+const staticProfiles = () => state.profiles.filter(p => !devices.has(p));
+let editingDevice = false;
+
+function renderDevices() {
+  const list = $("device-list");
+  list.replaceChildren();
+  if (!devices.size) list.textContent = "Nessuna chiave creata da WSN.";
+  for (const { name, session, keyId } of devices.values()) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const info = document.createElement("span");
+    info.textContent = name + "/" + session + " · ID " + keyId;
+    const remove = document.createElement("button");
+    remove.className = "send";
+    remove.textContent = "Scollega…";
+    remove.onclick = () => {
+      $("device-admin").value = "";
+      info.textContent = "Scollegare " + name + "/" + session + "? La chiave resterà attiva su WAHA.";
+      remove.textContent = "Scollega";
+      remove.onclick = () => editDevice(name);
+      const cancel = document.createElement("button");
+      cancel.className = "send";
+      cancel.textContent = "Annulla";
+      cancel.onclick = renderDevices;
+      row.append(cancel);
+    };
+    row.append(info, remove);
+    list.append(row);
+  }
+}
+
+function openDevices() {
+  renderDevices();
+  $("device-result").textContent = "";
+  $("devices").showModal();
+  $("device-name").focus();
+}
+
+async function editDevice(removeName) {
+  if (editingDevice) return;
+  editingDevice = true;
+  const disable = flag => $("devices").querySelectorAll("button,input").forEach(el => el.disabled = flag);
+  disable(true);
+  const result = $("device-result");
+  result.textContent = removeName ? "Scollegamento…" : "Creazione della chiave…";
+  try {
+    if (removeName) {
+      const keyId = await api.RemoveDeviceProfile(removeName);
+      result.textContent = "Profilo scollegato. Revoca la chiave " + keyId + " nella dashboard WAHA.";
+      devices.delete(removeName);
+      state.profiles = state.profiles.filter(p => p !== removeName);
+      state.sessions = state.sessions.filter(s => s.profile !== removeName);
+      delete state.byProfile[removeName];
+      delete state.down[removeName];
+      profileLoads.delete(removeName);
+      const prefix = removeName + "/";
+      if (state.session.startsWith(prefix)) {
+        hidePair();
+        switchAccount(state.sessions[0]?.id || await api.DefaultSession());
+      } else renderAccounts();
+      for (const k of state.drafts.keys()) if (k.startsWith(prefix)) state.drafts.delete(k);
+      for (const k of Object.keys(state.otherUnread)) if (k.startsWith(prefix)) delete state.otherUnread[k];
+    } else {
+      const name = $("device-name").value;
+      const session = $("device-session").value;
+      const request = api.AddDeviceProfile(name, $("device-url").value, session, $("device-admin").value);
+      $("device-admin").value = "";
+      const keyId = await request;
+      result.textContent = "Profilo collegato. ID chiave " + keyId;
+      $("device-form").reset();
+      devices.set(name, { name, session, keyId });
+      state.profiles.push(name);
+      state.ready = true;
+      hidePair();
+      switchAccount(name + "/" + session);
+      loadProfile(name);
+    }
+    renderDevices();
+  } catch (e) {
+    result.textContent = String(e);
+  } finally {
+    $("device-admin").value = "";
+    disable(false);
+    editingDevice = false;
+    result.scrollIntoView({ block: "nearest" });
+  }
+}
+
 // ---------- account ----------
 
 const STATUS_ICON = { WORKING: "🟢", SCAN_QR_CODE: "🔗", STARTING: "⏳", STOPPED: "⚪", FAILED: "🔴" };
@@ -402,6 +492,7 @@ const profileLoads = new Map(); // profilo → { running, queued }
 
 // loadProfile aggiorna gli account di un profilo; false se il server non risponde.
 function loadProfile(profile) {
+  if (!state.profiles.includes(profile)) return Promise.resolve(false);
   let l = profileLoads.get(profile);
   if (!l) profileLoads.set(profile, (l = { running: null, queued: null }));
   if (!l.running) {
@@ -413,11 +504,15 @@ function loadProfile(profile) {
 }
 
 async function fetchProfile(profile) {
+  const device = devices.get(profile);
   let ok = true;
   try {
-    state.byProfile[profile] = (await api.ProfileSessions(profile)) || [];
+    const sessions = await api.ProfileSessions(profile);
+    if (device !== devices.get(profile)) return false;
+    state.byProfile[profile] = sessions || [];
     delete state.down[profile];
   } catch (e) {
+    if (device !== devices.get(profile)) return false;
     delete state.byProfile[profile];
     state.down[profile] = String(e);
     console.error("account", profile, e);
@@ -519,6 +614,10 @@ async function refreshSession() {
     if (session !== state.session) return;
     if (String(e).includes("HTTP 404")) {
       setStatus(`L'account ${label(session)} non esiste sul server`);
+      if (devices.has(splitAccount(session).profile)) {
+        showPair("msg", { msg: "Sessione assente. Ricreala su WAHA con una chiave admin." });
+        return;
+      }
       showPair("msg", { msg: `L'account «${label(session)}» non esiste ancora sul server WAHA.`, start: "Crea e avvia" });
     } else {
       fail("WAHA non raggiungibile", e);
@@ -575,13 +674,15 @@ async function showPair(view, { msg = "", start = "", forced = false } = {}) {
   }
 }
 
-// Il server su cui creare l'account: si sceglie solo se ce n'è più d'uno,
+// Il server su cui creare l'account: visibile anche se quello attivo è limitato,
 // e di default è quello dell'account aperto.
 function renderNewProfile() {
   const sel = $("new-profile");
-  sel.replaceChildren(...state.profiles.map((p) => new Option(p, p)));
-  sel.value = splitAccount(state.session).profile || state.profiles[0];
-  $("new-profile-row").classList.toggle("hidden", state.profiles.length < 2);
+  const profiles = staticProfiles();
+  sel.replaceChildren(...profiles.map((p) => new Option(p, p)));
+  const current = splitAccount(state.session).profile;
+  sel.value = profiles.includes(current) ? current : profiles[0];
+  $("new-profile-row").classList.toggle("hidden", profiles.length < 2 && profiles.includes(current));
 }
 
 async function setPairMode(mode) {
@@ -773,7 +874,14 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (rec) console.info("registrazione eventi in", rec);
 
   state.profiles = (await api.Profiles()) || [];
+  for (const device of await api.DeviceProfiles()) devices.set(device.name, device);
   state.session = await api.DefaultSession();
+  $("manage").disabled = false;
+  $("manage").onclick = $("pair-manage").onclick = openDevices;
+  $("devices-close").onclick = () => $("devices").close();
+  $("devices").oncancel = e => { if (editingDevice) e.preventDefault(); };
+  $("devices").onclose = () => $("device-form").reset();
+  $("device-form").onsubmit = e => { e.preventDefault(); editDevice(); };
   initAccount();
 });
 

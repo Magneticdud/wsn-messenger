@@ -218,3 +218,22 @@ func (a *App) RemoveDeviceProfile(name string) (string, error) {
 	}
 	return "", errProfile
 }
+
+// DeviceInfo espone alla GUI solo i dati pubblici dei profili gestibili.
+type DeviceInfo struct {
+	Name    string `json:"name"`
+	Session string `json:"session"`
+	KeyID   string `json:"keyId"`
+}
+
+func (a *App) DeviceProfiles() []DeviceInfo {
+	a.edit.Lock()
+	defer a.edit.Unlock()
+	out := []DeviceInfo{}
+	for _, p := range a.managed {
+		if !a.conflicts[strings.ToLower(p.Name)] {
+			out = append(out, DeviceInfo{p.Name, p.Session, p.KeyID})
+		}
+	}
+	return out
+}
