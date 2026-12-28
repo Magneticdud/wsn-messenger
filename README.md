@@ -147,8 +147,12 @@ Elimina il container e i dati temporanei dopo la prova.
 Apri **Account → Chiavi…** oppure **Gestisci chiavi…** nella finestra di
 accesso. Indica un nome di profilo nuovo, il server WAHA, una sessione già
 esistente e la chiave admin. WSN usa la chiave admin una volta sola senza
-salvarla e apre subito il nuovo account. Usa HTTPS (HTTP ammesso su
-localhost e IP di loopback). **Scollega** rimuove solo il profilo locale.
+salvarla e apre subito il nuovo account. Usa HTTPS. HTTP è ammesso su
+localhost e loopback. Per gli IP privati (IPv4 RFC 1918 e IPv6 ULA) puoi
+accettare esplicitamente HTTP in **Gestisci chiavi**. Il consenso è salvato
+solo per quel profilo in `devices.json`. Chi intercetta il traffico può leggere
+anche la chiave admin e i messaggi. Per nomi di rete e IP pubblici serve HTTPS.
+**Scollega** rimuove solo il profilo locale.
 I profili manuali continuano a funzionare come prima.
 
 Accanto a `config.json`, `devices.json` contiene le chiavi dedicate **in

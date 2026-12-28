@@ -72,6 +72,10 @@
         <p>Verifica l’indirizzo del server prima di inviare la chiave admin. WSN la usa una volta sola e salva in chiaro solo la chiave limitata.</p>
         <label class="row">Profilo <input id="device-name" placeholder="es. Ufficio" required pattern="[A-Za-z0-9_\-]{1,32}"></label>
         <label class="row">Server WAHA <input id="device-url" type="url" required placeholder="https://waha.example.org"></label>
+        <div id="lan-warning" hidden>
+          HTTP non cifra la connessione. Chi intercetta il traffico può leggere la chiave admin, la chiave di sessione e i messaggi.
+          <label><input id="lan-consent" type="checkbox" autocomplete="off"> Accetto il rischio per questo profilo e server.</label>
+        </div>
         <label class="row">Sessione <input id="device-session" required placeholder="es. default" pattern="[A-Za-z0-9_\-]{1,54}"></label>
         <label class="row">Chiave admin <input id="device-admin" type="password" autocomplete="off" required></label>
         <div class="actions">

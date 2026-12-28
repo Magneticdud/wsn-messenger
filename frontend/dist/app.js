@@ -456,7 +456,7 @@ async function editDevice(removeName) {
     } else {
       const name = $("device-name").value;
       const session = $("device-session").value;
-      const request = api.AddDeviceProfile(name, $("device-url").value, session, $("device-admin").value);
+      const request = api.AddDeviceProfile(name, $("device-url").value, session, $("device-admin").value, $("lan-consent").checked);
       $("device-admin").value = "";
       const keyId = await request;
       result.textContent = "Profilo collegato. ID chiave " + keyId;
@@ -881,6 +881,15 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("devices-close").onclick = () => $("devices").close();
   $("devices").oncancel = e => { if (editingDevice) e.preventDefault(); };
   $("devices").onclose = () => $("device-form").reset();
+  const consent = $("lan-consent");
+  function resetConsent(required) {
+    consent.checked = false;
+    consent.required = required;
+    $("lan-warning").hidden = !required;
+  }
+  $("device-url").oninput = () => resetConsent(window.WsnLogic.needsLANConsent($("device-url").value));
+  $("device-name").oninput = $("device-session").oninput = () => { consent.checked = false; };
+  $("device-form").onreset = () => resetConsent(false);
   $("device-form").onsubmit = e => { e.preventDefault(); editDevice(); };
   initAccount();
 });

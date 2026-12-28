@@ -59,11 +59,11 @@ func TestDeviceProfiles(t *testing.T) {
 			t.Fatal("URL accettato", url)
 		}
 	}
-	id, err := a.AddDeviceProfile("desk", srv.URL, "one", "admin-secret")
+	id, err := a.AddDeviceProfile("desk", srv.URL, "one", "admin-secret", false)
 	if err != nil || id != "device1" {
 		t.Fatal(id, err)
 	}
-	if _, err := a.AddDeviceProfile("DESK", srv.URL, "one", "admin-secret"); err == nil {
+	if _, err := a.AddDeviceProfile("DESK", srv.URL, "one", "admin-secret", false); err == nil {
 		t.Fatal("duplicato")
 	}
 	if _, err := a.RemoveDeviceProfile("local"); err == nil {
@@ -95,7 +95,7 @@ func TestDeviceProfiles(t *testing.T) {
 		t.Fatal("rimozione", err)
 	}
 
-	if _, err := stale.AddDeviceProfile("other", srv.URL, "one", "admin-secret"); err == nil || !strings.Contains(err.Error(), "device1") || stale.server("other") != nil || len(newApp().managed) != 0 {
+	if _, err := stale.AddDeviceProfile("other", srv.URL, "one", "admin-secret", false); err == nil || !strings.Contains(err.Error(), "device1") || stale.server("other") != nil || len(newApp().managed) != 0 {
 		t.Fatal("scrittura concorrente", err)
 	}
 }
@@ -109,7 +109,7 @@ func TestIssuanceRecovery(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(tc.body)) }))
 		a := NewApp(config.Config{})
 		a.ctx = t.Context()
-		id, err := a.AddDeviceProfile("desk", srv.URL, "shop", "admin")
+		id, err := a.AddDeviceProfile("desk", srv.URL, "shop", "admin", false)
 		srv.Close()
 		if err == nil || id != "" || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "secret") || len(a.Profiles()) != 0 {
 			t.Fatal("recupero", err)
@@ -187,13 +187,43 @@ func TestDeviceKeySNI(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	a := NewApp(config.Config{})
 	a.ctx = t.Context()
-	_, err := a.AddDeviceProfile("desk", srv.URL+"/secret-path", "one", "admin-secret")
+	_, err := a.AddDeviceProfile("desk", srv.URL+"/secret-path", "one", "admin-secret", false)
 	if err == nil {
 		t.Fatal("atteso errore TLS")
 	}
 	for _, msg := range []string{err.Error(), log.String()} {
 		if !strings.Contains(msg, "SNI") || strings.Contains(msg, "secret") || strings.Contains(msg, "potrebbe") {
 			t.Errorf("diagnostica inattesa: %s", msg)
+		}
+	}
+}
+
+func TestLANHTTPConsent(t *testing.T) {
+	isolateDevices(t)
+	a := NewApp(config.Config{})
+	p := deviceProfile{Profile: config.Profile{Name: "desk", APIKey: "limited"}, Session: "one", KeyID: "id"}
+	for _, host := range []string{"10.1.2.3", "172.16.0.1", "172.31.255.254", "[fd12::1]", "[::ffff:192.168.1.2]", "192.168.10.190"} {
+		p.BaseURL = "http://" + host + ":3000"
+		p.AllowLANHTTP = false
+		if a.checkDevice(p) == nil {
+			t.Fatalf("HTTP senza consenso: %s", host)
+		}
+		p.AllowLANHTTP = true
+		if err := a.checkDevice(p); err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+	}
+	if err := a.saveDevices([]deviceProfile{p}); err != nil {
+		t.Fatal(err)
+	}
+	restored := NewApp(config.Config{})
+	if err := restored.loadDevices(); err != nil || restored.server("desk") == nil || !restored.managed[0].AllowLANHTTP {
+		t.Fatal("consenso perso al riavvio", err)
+	}
+	for _, host := range []string{"172.32.0.1", "8.8.8.8", "169.254.169.254", "[2001:db8::1]", "192.168.0.1.example.org", "192.168.0.1@8.8.8.8", "waha.local"} {
+		p.BaseURL = "http://" + host
+		if a.checkDevice(p) == nil {
+			t.Fatalf("HTTP fuori LAN: %s", host)
 		}
 	}
 }

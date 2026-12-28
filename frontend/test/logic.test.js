@@ -267,3 +267,13 @@ test("bumpChatList: dopo l'azzeramento un messaggio crea una riga senza etichett
   assert.equal(fresh.name, "");
   assert.equal(fresh.picture, "");
 });
+
+test("consenso HTTP solo per IP privati", () => {
+  const { needsLANConsent } = require("../dist/logic.js");
+  for (const host of ["192.168.10.190", "10.1.2.3", "172.16.0.1", "172.31.255.254", "[fd12::1]", "[::ffff:192.168.1.2]"]) {
+    assert.equal(needsLANConsent("http://" + host + ":3000/"), true, host);
+  }
+  for (const url of ["", "https://192.168.10.190", "http://localhost", "http://127.0.0.1", "http://172.32.0.1", "http://192.168.0.1.example.org", "http://8.8.8.8", "http://[2001:db8::1]"]) {
+    assert.equal(needsLANConsent(url), false, url);
+  }
+});

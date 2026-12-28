@@ -234,5 +234,8 @@ body {
 #device-form p { margin-top: 6px; }
 #device-list, #device-result { margin: 8px 0 12px; overflow-wrap: anywhere; user-select: text; }
 #device-list span { flex: 1; }
-#device-result:not(:empty) { padding: 8px; background: #fff4cf; border-radius: 4px; }
+#lan-warning { margin-top: 8px; color: #663b00; }
+#lan-warning label { display: block; margin-top: 6px; font-weight: bold; cursor: pointer; }
+#devices #lan-consent { margin: 0 4px 0 0; vertical-align: middle; }
+#lan-warning, #device-result:not(:empty) { padding: 8px; background: #fff4cf; border-radius: 4px; }
 #devices button:disabled { opacity: .6; }

@@ -22,8 +22,9 @@ import (
 // I profili creati dall'app restano separati da config.json e dagli override d'ambiente.
 type deviceProfile struct {
 	config.Profile
-	Session string `json:"session"`
-	KeyID   string `json:"keyId"`
+	AllowLANHTTP bool   `json:"allowLanHttp,omitempty"`
+	Session      string `json:"session"`
+	KeyID        string `json:"keyId"`
 }
 
 func devicesPath() string { return filepath.Join(filepath.Dir(config.Path()), "devices.json") }
@@ -36,9 +37,19 @@ func (a *App) checkDevice(p deviceProfile) error {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return errors.New("URL WAHA non valido")
 	}
-	local := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
+	ip := net.ParseIP(u.Hostname())
+	if u.Scheme == "http" && ip.IsPrivate() {
+		if !p.AllowLANHTTP {
+			return errors.New("per HTTP su IP privato devi accettare il rischio di una connessione non cifrata")
+		}
+		return nil
+	}
+	if p.AllowLANHTTP {
+		return errors.New("il consenso HTTP è valido solo per un IP privato in LAN")
+	}
+	local := strings.EqualFold(u.Hostname(), "localhost") || ip.IsLoopback()
 	if u.Scheme != "https" && !(local && u.Scheme == "http") {
-		return errors.New("usa HTTPS per WAHA remoto")
+		return errors.New("usa HTTPS oppure indica un IP privato della LAN")
 	}
 	return nil
 }
@@ -160,10 +171,10 @@ func (a *App) hasProfile(name string) bool {
 }
 
 // AddDeviceProfile restituisce l'ID pubblico della chiave per la revoca.
-func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, error) {
+func (a *App) AddDeviceProfile(name, baseURL, session, admin string, allowLANHTTP bool) (string, error) {
 	a.edit.Lock()
 	defer a.edit.Unlock()
-	p := deviceProfile{Profile: config.Profile{Name: name, BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/")}, Session: session}
+	p := deviceProfile{Profile: config.Profile{Name: name, BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/")}, Session: session, AllowLANHTTP: allowLANHTTP}
 	if err := a.checkDevice(p); err != nil {
 		return "", err
 	}
