@@ -8,9 +8,9 @@ const $ = (id) => document.getElementById(id);
 const state = {
   session: "",      // account scelto: "profilo/sessione"
   sessions: [],     // Account (SessionInfo + id e profilo) di tutti i profili
-  byProfile: {},    // account per profilo, come li ha dati l'ultimo elenco
+  byProfile: Object.create(null),    // account per profilo, come li ha dati l'ultimo elenco
   profiles: [],     // nomi dei profili (server WAHA), nell'ordine del config
-  down: {},         // profili che non hanno risposto all'ultimo elenco: nome → errore
+  down: Object.create(null),         // profili che non hanno risposto all'ultimo elenco: nome → errore
   otherUnread: {},  // messaggi arrivati sugli altri account, per nome
   pairView: "",     // vista aperta nella finestra di collegamento
   pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
@@ -319,10 +319,13 @@ async function send(ev) {
   ta.value = "";
   stopTyping();
   const session = state.session, chat = state.current;
+  const linked = trackDevice(session);
   try {
     const m = await api.SendText(session, chat, text);
+    if (!linked()) return;
     if (m && m.id && state.session === session && state.current === chat) { appendMsg(m); bumpChat(m); }
   } catch (e) {
+    if (!linked()) return;
     // Il testo torna alla sua chat: nel campo se è ancora aperta, altrimenti
     // nella sua bozza, così non parte da un altro account o verso un'altra chat.
     if (state.session === session && state.current === chat) ta.value = ta.value ? text + "\n" + ta.value : text;
@@ -389,6 +392,121 @@ function stopTyping() {
   state.typingOn = false;
 }
 
+// ---------- chiavi di sessione ----------
+const devices = new Map();
+const suspendedDevices = [];
+
+// Lo stesso nome può essere riutilizzato su un altro server dopo lo scollegamento.
+function trackDevice(session) {
+  const { profile } = splitAccount(session);
+  const original = devices.get(profile);
+  return () => devices.get(profile) === original;
+}
+
+const staticProfiles = () => state.profiles.filter(p => !devices.has(p));
+let editingDevice = false;
+
+function renderDevices() {
+  const list = $("device-list");
+  list.replaceChildren();
+  for (const { name, session, keyId } of suspendedDevices) {
+    const warning = document.createElement("p");
+    warning.textContent = name + "/" + session + " · ID " + keyId +
+      " · Sospeso. Rinomina il profilo omonimo in config.json e riavvia WSN per gestire questa chiave.";
+    list.append(warning);
+  }
+  if (!devices.size && !suspendedDevices.length) list.textContent = "Nessuna chiave creata da WSN.";
+  for (const { name, session, keyId } of devices.values()) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const info = document.createElement("span");
+    info.textContent = name + "/" + session + " · ID " + keyId;
+    const remove = document.createElement("button");
+    remove.className = "send";
+    remove.textContent = "Scollega…";
+    remove.onclick = () => {
+      $("device-admin").value = "";
+      info.textContent = "Scollegare " + name + "/" + session + "? La chiave resterà attiva su WAHA.";
+      remove.textContent = "Scollega";
+      remove.onclick = () => editDevice(name);
+      const cancel = document.createElement("button");
+      cancel.className = "send";
+      cancel.textContent = "Annulla";
+      cancel.onclick = renderDevices;
+      row.append(cancel);
+    };
+    row.append(info, remove);
+    list.append(row);
+  }
+}
+
+function openDevices() {
+  renderDevices();
+  $("device-result").textContent = "";
+  $("devices").showModal();
+  $("device-name").focus();
+}
+
+// Il primo dispositivo sostituisce localhost implicito. L'ultimo lo ripristina.
+async function syncProfiles() {
+  const profiles = await api.Profiles();
+  for (const old of state.profiles) {
+    if (profiles.includes(old)) continue;
+    delete state.byProfile[old];
+    delete state.down[old];
+    profileLoads.delete(old);
+  }
+  state.profiles = profiles;
+  state.sessions = profiles.flatMap(p => state.byProfile[p] || []);
+}
+
+async function editDevice(removeName) {
+  if (editingDevice) return;
+  editingDevice = true;
+  const disable = flag => $("devices").querySelectorAll("button,input").forEach(el => el.disabled = flag);
+  disable(true);
+  const result = $("device-result");
+  result.textContent = removeName ? "Scollegamento…" : "Creazione della chiave…";
+  try {
+    if (removeName) {
+      const keyId = await api.RemoveDeviceProfile(removeName);
+      result.textContent = "Profilo scollegato. Revoca la chiave " + keyId + " nella dashboard WAHA.";
+      devices.delete(removeName);
+      await syncProfiles();
+      const prefix = removeName + "/";
+      if (state.session.startsWith(prefix)) {
+        hidePair();
+        switchAccount(state.sessions[0]?.id || await api.DefaultSession());
+        loadProfile(splitAccount(state.session).profile);
+      } else renderAccounts();
+      for (const k of state.drafts.keys()) if (k.startsWith(prefix)) state.drafts.delete(k);
+      for (const k of Object.keys(state.otherUnread)) if (k.startsWith(prefix)) delete state.otherUnread[k];
+    } else {
+      const name = $("device-name").value;
+      const session = $("device-session").value;
+      const request = api.AddDeviceProfile(name, $("device-url").value, session, $("device-admin").value, $("lan-consent").checked);
+      $("device-admin").value = "";
+      const keyId = await request;
+      result.textContent = "Profilo collegato. ID chiave " + keyId;
+      $("device-form").reset();
+      devices.set(name, { name, session, keyId });
+      await syncProfiles();
+      state.ready = true;
+      hidePair();
+      switchAccount(name + "/" + session);
+      loadProfile(name);
+    }
+    renderDevices();
+  } catch (e) {
+    result.textContent = String(e);
+  } finally {
+    $("device-admin").value = "";
+    disable(false);
+    editingDevice = false;
+    result.scrollIntoView({ block: "nearest" });
+  }
+}
+
 // ---------- account ----------
 
 const STATUS_ICON = { WORKING: "🟢", SCAN_QR_CODE: "🔗", STARTING: "⏳", STOPPED: "⚪", FAILED: "🔴" };
@@ -402,6 +520,7 @@ const profileLoads = new Map(); // profilo → { running, queued }
 
 // loadProfile aggiorna gli account di un profilo; false se il server non risponde.
 function loadProfile(profile) {
+  if (!state.profiles.includes(profile)) return Promise.resolve(false);
   let l = profileLoads.get(profile);
   if (!l) profileLoads.set(profile, (l = { running: null, queued: null }));
   if (!l.running) {
@@ -413,11 +532,15 @@ function loadProfile(profile) {
 }
 
 async function fetchProfile(profile) {
+  const device = devices.get(profile);
   let ok = true;
   try {
-    state.byProfile[profile] = (await api.ProfileSessions(profile)) || [];
+    const sessions = await api.ProfileSessions(profile);
+    if (!state.profiles.includes(profile) || device !== devices.get(profile)) return false;
+    state.byProfile[profile] = sessions || [];
     delete state.down[profile];
   } catch (e) {
+    if (!state.profiles.includes(profile) || device !== devices.get(profile)) return false;
     delete state.byProfile[profile];
     state.down[profile] = String(e);
     console.error("account", profile, e);
@@ -467,7 +590,7 @@ function renderAccounts() {
       group(profile).append(o);
     }
   }
-  sel.append(new Option("➕ Nuovo account…", NEW_ACCOUNT));
+  if (staticProfiles().length) sel.append(new Option("➕ Nuovo account…", NEW_ACCOUNT));
   sel.value = state.session;
 }
 
@@ -512,13 +635,18 @@ let pairTimer = null;
 
 async function refreshSession() {
   const session = state.session;
+  const linked = trackDevice(session);
   let s;
   try {
     s = await api.Status(session);
   } catch (e) {
-    if (session !== state.session) return;
+    if (!linked() || session !== state.session) return;
     if (String(e).includes("HTTP 404")) {
       setStatus(`L'account ${label(session)} non esiste sul server`);
+      if (devices.has(splitAccount(session).profile)) {
+        showPair("msg", { msg: "Sessione assente. Ricreala su WAHA con una chiave admin." });
+        return;
+      }
       showPair("msg", { msg: `L'account «${label(session)}» non esiste ancora sul server WAHA.`, start: "Crea e avvia" });
     } else {
       fail("WAHA non raggiungibile", e);
@@ -526,7 +654,7 @@ async function refreshSession() {
     }
     return;
   }
-  if (session !== state.session) return;
+  if (!linked() || session !== state.session) return;
   if (pairingChanged(state.meId, s)) {
     // Un altro abbinamento (o un altro telefono): chat, anteprime e nomi a video
     // sono del precedente. Si salva la bozza, si azzera e si ricarica al WORKING.
@@ -575,13 +703,15 @@ async function showPair(view, { msg = "", start = "", forced = false } = {}) {
   }
 }
 
-// Il server su cui creare l'account: si sceglie solo se ce n'è più d'uno,
+// Il server su cui creare l'account: visibile anche se quello attivo è limitato,
 // e di default è quello dell'account aperto.
 function renderNewProfile() {
   const sel = $("new-profile");
-  sel.replaceChildren(...state.profiles.map((p) => new Option(p, p)));
-  sel.value = splitAccount(state.session).profile || state.profiles[0];
-  $("new-profile-row").classList.toggle("hidden", state.profiles.length < 2);
+  const profiles = staticProfiles();
+  sel.replaceChildren(...profiles.map((p) => new Option(p, p)));
+  const current = splitAccount(state.session).profile;
+  sel.value = profiles.includes(current) ? current : profiles[0];
+  $("new-profile-row").classList.toggle("hidden", profiles.length < 2 && profiles.includes(current));
 }
 
 async function setPairMode(mode) {
@@ -591,11 +721,12 @@ async function setPairMode(mode) {
   $("mode-code").classList.toggle("hidden", mode !== "code");
   if (mode === "code") return;
   const session = state.session;
+  const linked = trackDevice(session);
   try {
     const src = await api.QR(session);
-    if (session === state.session) $("qr").src = src;
+    if (linked() && session === state.session) $("qr").src = src;
   } catch (e) {
-    if (session !== state.session) return;
+    if (!linked() || session !== state.session) return;
     $("qr").removeAttribute("src"); // mai lasciare in vista un QR scaduto
     fail("QR", e);
   }
@@ -625,14 +756,15 @@ async function requestCode(ev) {
   ev.preventDefault();
   const btn = $("code-form").querySelector("button");
   const session = state.session;
+  const linked = trackDevice(session);
   btn.disabled = true;
   $("code-out").classList.remove("hidden");
   $("pair-code").textContent = "...";
   try {
     const code = await api.RequestCode(session, $("phone").value);
-    if (session === state.session) $("pair-code").textContent = code;
+    if (linked() && session === state.session) $("pair-code").textContent = code;
   } catch (e) {
-    if (session !== state.session) return;
+    if (!linked() || session !== state.session) return;
     $("pair-code").textContent = "";
     $("code-out").classList.add("hidden");
     fail("codice", e);
@@ -761,7 +893,10 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   window.runtime.EventsOn("waha:event", onEvent);
   window.runtime.EventsOn("waha:ws", (s, profile) => {
-    if (s !== "connected") { setStatus(`Eventi${state.profiles.length > 1 ? " " + profile : ""}: ${s}`); return; }
+    if (s !== "connected") {
+      if (splitAccount(state.session).profile === profile) setStatus(`Eventi${state.profiles.length > 1 ? " " + profile : ""}: ${s}`);
+      return;
+    }
     // Finché l'avvio non è riuscito, solo il server dell'account scelto lo
     // ritenta: un altro server che si ricollega aggiorna solo i suoi account.
     if (!state.ready && splitAccount(state.session).profile === profile) { initAccount(); return; }
@@ -773,7 +908,26 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (rec) console.info("registrazione eventi in", rec);
 
   state.profiles = (await api.Profiles()) || [];
+  for (const device of await api.DeviceProfiles()) {
+    if (device.suspended) suspendedDevices.push(device);
+    else devices.set(device.name, device);
+  }
   state.session = await api.DefaultSession();
+  $("manage").disabled = false;
+  $("manage").onclick = $("pair-manage").onclick = openDevices;
+  $("devices-close").onclick = () => $("devices").close();
+  $("devices").oncancel = e => { if (editingDevice) e.preventDefault(); };
+  $("devices").onclose = () => $("device-form").reset();
+  const consent = $("lan-consent");
+  function resetConsent(required) {
+    consent.checked = false;
+    consent.required = required;
+    $("lan-warning").hidden = !required;
+  }
+  $("device-url").oninput = () => resetConsent(window.WsnLogic.needsLANConsent($("device-url").value));
+  $("device-name").oninput = $("device-session").oninput = () => { consent.checked = false; };
+  $("device-form").onreset = () => resetConsent(false);
+  $("device-form").onsubmit = e => { e.preventDefault(); editDevice(); };
   initAccount();
 });
 

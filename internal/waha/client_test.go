@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -360,4 +361,32 @@ func TestMessagesPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCommon(t, rec, "GET", "/api/negozio/chats/123@c.us/messages", "downloadMedia=false&limit=50&offset=100", false)
+}
+
+func TestLocalHTTPDirect(t *testing.T) {
+	for _, host := range []string{"LOCALHOST", "localhost", "127.0.0.1", "[::1]", "192.168.10.190", "[fd12::1]"} {
+		c := New("http://"+host+":3000", "test", "one")
+		for _, client := range []*Client{c, c.keyClient(), c.WithSession("*")} {
+			tr, ok := client.HTTP.Transport.(*http.Transport)
+			if !ok || tr.Proxy != nil {
+				t.Fatalf("proxy abilitato per %s", host)
+			}
+		}
+	}
+	if New("https://example.org", "test", "one").HTTP.Transport != nil {
+		t.Fatal("trasporto HTTPS modificato")
+	}
+}
+
+func TestWebSocketUsesClientTransport(t *testing.T) {
+	c := New("http://localhost:3000", "test", "one")
+	called := false
+	tr := directTransport.Clone()
+	sentinel := errors.New("stop test")
+	tr.DialContext = func(context.Context, string, string) (net.Conn, error) { called = true; return nil, sentinel }
+	c.HTTP.Transport = tr
+	err := c.listenOnce(t.Context(), "ws://localhost:3000/ws", nil, nil)
+	if !called || !errors.Is(err, sentinel) {
+		t.Fatalf("trasporto WebSocket inatteso: %v", err)
+	}
 }

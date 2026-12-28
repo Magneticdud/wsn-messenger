@@ -2,9 +2,16 @@ package waha
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptrace"
+	"strings"
+	"sync/atomic"
+	"syscall"
 )
 
 // KeyInfo non contiene il segreto restituito da GET /api/keys.
@@ -26,10 +33,46 @@ func (c *Client) keyClient() *Client {
 	return &cp
 }
 
+// ErrKeyNotSent indica che il trasporto non ha ottenuto una connessione per il POST.
+var ErrKeyNotSent = errors.New("richiesta chiave WAHA non inviata")
+
+// Solo messaggi prefissati: gli errori originali possono contenere URL o segreti.
 func keyError(err error) error {
 	var api *APIError
 	if errors.As(err, &api) {
 		return fmt.Errorf("WAHA %s %s: HTTP %d", api.Method, api.Path, api.Status)
+	}
+	var dns *net.DNSError
+	var op *net.OpError
+	var network net.Error
+	var cert *tls.CertificateVerificationError
+	var unknown x509.UnknownAuthorityError
+	var host x509.HostnameError
+	var record tls.RecordHeaderError
+	switch {
+	case errors.As(err, &unknown):
+		return errors.New("TLS: autorità del certificato WAHA non attendibile")
+	case errors.As(err, &host):
+		return errors.New("TLS: il certificato non è valido per il nome o IP del server WAHA")
+	case errors.As(err, &cert):
+		return errors.New("TLS: verifica del certificato WAHA fallita")
+	case errors.As(err, &record):
+		return errors.New("TLS: verifica che la porta WAHA supporti HTTPS")
+	case errors.As(err, &dns):
+		return errors.New("DNS: impossibile risolvere il nome del server WAHA")
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return errors.New("connessione a WAHA rifiutata: controlla indirizzo e porta")
+	case errors.As(err, &network) && network.Timeout():
+		return errors.New("tempo di attesa per WAHA scaduto")
+	case errors.As(err, &op):
+		// Su TCP Go espone gli alert remoti come tipo privato crypto/tls.alert.
+		if op.Err.Error() == "tls: unrecognized name" {
+			return errors.New("TLS: nome server non riconosciuto (SNI). Usa il dominio configurato sul proxy")
+		}
+		if strings.HasPrefix(op.Err.Error(), "tls:") {
+			return errors.New("connessione TLS a WAHA fallita")
+		}
+		return errors.New("connessione a WAHA fallita")
 	}
 	return errors.New("richiesta chiavi WAHA fallita o risposta non valida")
 }
@@ -59,7 +102,14 @@ func (c *Client) CreateSessionKey(ctx context.Context) (id, key string, err erro
 		Admin *bool  `json:"isAdmin"`
 		Key   string `json:"key"`
 	}
-	if err := client.do(ctx, http.MethodPost, "/api/keys", nil, body, &result); err != nil {
+	var connected atomic.Bool
+	postCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
+	if err := client.do(postCtx, http.MethodPost, "/api/keys", nil, body, &result); err != nil {
+		if !connected.Load() && (client.HTTP.Transport == nil || client.HTTP.Transport == directTransport) {
+			return "", "", fmt.Errorf("%w: %w", ErrKeyNotSent, keyError(err))
+		}
 		return result.ID, "", keyError(err)
 	}
 	if result.ID == "" || result.Key == "" || result.Key == c.APIKey || result.Session != c.Session || result.Admin == nil || *result.Admin || !result.Active {

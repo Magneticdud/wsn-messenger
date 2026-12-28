@@ -223,3 +223,19 @@ body {
 
 .chats li.presence-heading { font-weight: bold; color: #536b80; margin-top: 8px; }
 .chats li .dot.offline { background: #b4bcc4; }
+
+#devices { margin: auto; padding: 0; width: min(420px, 94vw); max-height: 92vh; overflow: auto; background: #f5faff; color: inherit; font: inherit; }
+#devices::backdrop { background: rgba(14,60,116,.35); }
+#devices .window-body { text-align: left; }
+#devices strong { color: var(--blue-dark); }
+#devices .row { align-items: center; margin-top: 6px; }
+#devices input { margin-left: auto; max-width: 65%; }
+#device-form { border-top: 1px solid var(--line); padding-top: 12px; }
+#device-form p { margin-top: 6px; }
+#device-list, #device-result { margin: 8px 0 12px; overflow-wrap: anywhere; user-select: text; }
+#device-list span { flex: 1; }
+#lan-warning { margin-top: 8px; color: #663b00; }
+#lan-warning label { display: block; margin-top: 6px; font-weight: bold; cursor: pointer; }
+#devices #lan-consent { margin: 0 4px 0 0; vertical-align: middle; }
+#lan-warning, #device-result:not(:empty) { padding: 8px; background: #fff4cf; border-radius: 4px; }
+#devices button:disabled { opacity: .6; }

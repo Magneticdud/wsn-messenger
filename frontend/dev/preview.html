@@ -25,14 +25,22 @@
     ];
     const sent = [];
     const mk = (i, body, fromMe) => ({ id: "m" + i, from: fromMe ? me : peer, to: fromMe ? peer : me, fromMe, timestamp: now - 600 + i * 30, body });
+    const demoDevices = new Map();
     window.go = { main: { App: {
-      Recording: async () => "", Profiles: async () => ["demo"], DefaultSession: async () => "demo/default",
-      ProfileSessions: async () => [{ id: "demo/default", name: "default", profile: "demo", status: "WORKING" }],
+      Recording: async () => "", Profiles: async () => ["demo", ...demoDevices.keys()], DefaultSession: async () => "demo/default",
+      DeviceProfiles: async () => Array.from(demoDevices, ([name, session]) => ({ name, session, keyId: "demo-" + name })),
+      AddDeviceProfile: async (name, url, session) => {
+        if (name === "demo" || demoDevices.has(name)) throw Error("Profilo già presente");
+        demoDevices.set(name, session);
+        return "demo-" + name;
+      },
+      RemoveDeviceProfile: async name => { demoDevices.delete(name); return "demo-" + name; },
+      ProfileSessions: async profile => [{ id: profile + "/" + (demoDevices.get(profile) || "default"), name: demoDevices.get(profile) || "default", profile, status: "WORKING" }],
       Status: async () => ({ name: "default", status: "WORKING", me: { id: me, pushName: "Io" }, engine: { engine: "GOWS" } }),
       Chats: async () => [{ id: peer, name: "Mario", picture: "", lastMessage: mk(4, msgs[1], false) }],
       Messages: async () => msgs.map((b, i) => mk(i, b, i % 2 === 1)),
       SendText: async (s, c, t) => { sent.push(t); console.info("inviato (testo grezzo):", JSON.stringify(t)); return { id: "s" + sent.length, from: me, to: c, fromMe: true, timestamp: Math.floor(Date.now() / 1000), body: t }; },
-      MarkSeen: async () => {}, Typing: async () => {}, SetPresence: async () => {}, RememberSession: async () => {},
+      SubscribePresence: async () => {}, MarkSeen: async () => {}, Typing: async () => {}, SetPresence: async () => {}, RememberSession: async () => {},
       StartSession: async () => {}, CreateSession: async () => {}, QR: async () => "", RequestCode: async () => "",
     } } };
     window.runtime = { EventsOn() {} };

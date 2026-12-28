@@ -253,5 +253,21 @@
     return { text: text.slice(0, s) + ins + text.slice(e), caret: s + ins.length };
   }
 
-  return { convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, pairingChanged, nextMeId, displayId, splitAccount, accountLabel };
+  // Solo per la visibilità del consenso. Go verifica nuovamente l'IP prima del POST.
+  function needsLANConsent(value) {
+    let url;
+    try { url = new URL(value); } catch { return false; }
+    if (url.protocol !== "http:" || url.username || url.password) return false;
+    const host = url.hostname;
+    // URL espande anche IPv4 abbreviati, ottali ed esadecimali che Go rifiuta.
+    if (!host.startsWith("[") && /^http:\/\/([^:/?#]+)/i.exec(value.trim())?.[1] !== host) return false;
+    if (/^\[f[cd][0-9a-f]{2}:/.test(host)) return true;
+    const mapped = host.match(/^\[::ffff:([0-9a-f]+):[0-9a-f]+\]$/);
+    if (!mapped && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
+    const prefix = mapped ? parseInt(mapped[1], 16) : null;
+    const [a, b] = mapped ? [prefix >> 8, prefix & 255] : host.split(".").map(Number);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+
+  return { needsLANConsent, convertEmoticons, emoticonParts, EMOTICONS, SHORTCUTS, PICKER, insertAt, isGroup, chatOf, claimMessage, bumpChatList, pairingChanged, nextMeId, displayId, splitAccount, accountLabel };
 });

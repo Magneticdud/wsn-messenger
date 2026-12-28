@@ -22,8 +22,9 @@ import (
 // I profili creati dall'app restano separati da config.json e dagli override d'ambiente.
 type deviceProfile struct {
 	config.Profile
-	Session string `json:"session"`
-	KeyID   string `json:"keyId"`
+	AllowLANHTTP bool   `json:"allowLanHttp,omitempty"`
+	Session      string `json:"session"`
+	KeyID        string `json:"keyId"`
 }
 
 func devicesPath() string { return filepath.Join(filepath.Dir(config.Path()), "devices.json") }
@@ -36,9 +37,19 @@ func (a *App) checkDevice(p deviceProfile) error {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return errors.New("URL WAHA non valido")
 	}
-	local := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
+	ip := net.ParseIP(u.Hostname())
+	if u.Scheme == "http" && ip.IsPrivate() {
+		if !p.AllowLANHTTP {
+			return errors.New("per HTTP su IP privato devi accettare il rischio di una connessione non cifrata")
+		}
+		return nil
+	}
+	if p.AllowLANHTTP {
+		return errors.New("il consenso HTTP è valido solo per un IP privato in LAN")
+	}
+	local := strings.EqualFold(u.Hostname(), "localhost") || ip.IsLoopback()
 	if u.Scheme != "https" && !(local && u.Scheme == "http") {
-		return errors.New("usa HTTPS per WAHA remoto")
+		return errors.New("usa HTTPS oppure indica un IP privato della LAN (IPv4 in quattro numeri decimali senza zeri iniziali)")
 	}
 	return nil
 }
@@ -62,6 +73,10 @@ func (a *App) loadDevices() error {
 	list, err := readDevices()
 	if err != nil {
 		return err
+	}
+	// Prima dello startup anche un dispositivo chiamato "waha" ha la precedenza.
+	if len(list) > 0 && a.fallback != nil {
+		a.profiles = nil
 	}
 	seen := map[string]bool{}
 	a.conflicts = map[string]bool{}
@@ -143,6 +158,12 @@ func (a *App) activate(p deviceProfile) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.fallback != nil && len(a.profiles) == 1 && a.profiles[0] == a.fallback {
+		if stop := a.fallback.cancel; stop != nil {
+			stop()
+		}
+		a.profiles = nil
+	}
 	a.managed = append(a.managed, p)
 	a.profiles = append(a.profiles, s)
 	if a.running {
@@ -160,10 +181,10 @@ func (a *App) hasProfile(name string) bool {
 }
 
 // AddDeviceProfile restituisce l'ID pubblico della chiave per la revoca.
-func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, error) {
+func (a *App) AddDeviceProfile(name, baseURL, session, admin string, allowLANHTTP bool) (string, error) {
 	a.edit.Lock()
 	defer a.edit.Unlock()
-	p := deviceProfile{Profile: config.Profile{Name: name, BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/")}, Session: session}
+	p := deviceProfile{Profile: config.Profile{Name: name, BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/")}, Session: session, AllowLANHTTP: allowLANHTTP}
 	if err := a.checkDevice(p); err != nil {
 		return "", err
 	}
@@ -177,7 +198,12 @@ func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, er
 	defer cancel()
 	var err error
 	p.KeyID, p.APIKey, err = waha.New(p.BaseURL, admin, session).CreateSessionKey(ctx)
-	if err == nil {
+	if err != nil {
+		slog.Warn("creazione chiave WAHA fallita", "err", err)
+		if errors.Is(err, waha.ErrKeyNotSent) {
+			return "", err
+		}
+	} else {
 		err = a.saveDevices(append(a.managed, p))
 	}
 	if err != nil {
@@ -214,7 +240,31 @@ func (a *App) RemoveDeviceProfile(name string) (string, error) {
 		}
 		a.profiles = slices.Delete(a.profiles, j, j+1)
 		a.managed = next
+		if len(a.profiles) == 0 && a.fallback != nil {
+			a.profiles = append(a.profiles, a.fallback)
+			if a.running {
+				a.connect(a.fallback)
+			}
+		}
 		return p.KeyID, nil
 	}
 	return "", errProfile
+}
+
+// DeviceInfo espone alla GUI solo i dati pubblici dei profili gestibili.
+type DeviceInfo struct {
+	Name      string `json:"name"`
+	Session   string `json:"session"`
+	KeyID     string `json:"keyId"`
+	Suspended bool   `json:"suspended"`
+}
+
+func (a *App) DeviceProfiles() []DeviceInfo {
+	a.edit.Lock()
+	defer a.edit.Unlock()
+	out := []DeviceInfo{}
+	for _, p := range a.managed {
+		out = append(out, DeviceInfo{Name: p.Name, Session: p.Session, KeyID: p.KeyID, Suspended: a.conflicts[strings.ToLower(p.Name)]})
+	}
+	return out
 }

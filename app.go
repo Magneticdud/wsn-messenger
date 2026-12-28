@@ -32,6 +32,7 @@ type App struct {
 	ctx       context.Context
 	cfg       config.Config
 	profiles  []*server
+	fallback  *server
 }
 
 // server è un profilo collegato: client senza sessione (la mette on()) e
@@ -54,6 +55,9 @@ func NewApp(cfg config.Config) *App {
 			srv.rec = &recorder.Recorder{Dir: recordDir(cfg, p.Name)}
 		}
 		a.profiles = append(a.profiles, srv)
+	}
+	if cfg.ImplicitLocal {
+		a.fallback = a.profiles[0]
 	}
 	return a
 }
@@ -208,6 +212,13 @@ func (a *App) DefaultSession() string {
 			if _, _, err := a.on(last); err == nil && !a.conflicts[strings.ToLower(profile)] {
 				return a.account(last)
 			}
+		}
+	}
+	if a.fallback != nil {
+		a.mu.RLock()
+		defer a.mu.RUnlock()
+		if first := a.profiles[0]; first != a.fallback {
+			return config.AccountID(first.name, first.session)
 		}
 	}
 	return a.account(a.cfg.Session)

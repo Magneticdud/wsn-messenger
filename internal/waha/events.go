@@ -93,7 +93,7 @@ func (c *Client) Listen(ctx context.Context, handle func(Event), onState func(st
 }
 
 func (c *Client) listenOnce(ctx context.Context, wsURL string, handle func(Event), connected func()) error {
-	conn, _, err := websocket.Dial(ctx, wsURL, nil)
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: c.HTTP})
 	if err != nil {
 		return err
 	}
