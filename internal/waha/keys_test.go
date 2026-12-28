@@ -2,12 +2,16 @@ package waha
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -124,5 +128,24 @@ func TestDisposableWAHAKeys(t *testing.T) {
 	})
 	if first != "one" {
 		t.Fatal("prima sessione WebSocket", first, scoped.Redact(errString(err)))
+	}
+}
+
+func TestKeyErrorDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{&net.DNSError{Name: "secret"}, "DNS"},
+		{syscall.ECONNREFUSED, "rifiutata"},
+		{context.DeadlineExceeded, "scaduto"},
+		{x509.HostnameError{Host: "secret"}, "nome o IP"},
+		{x509.UnknownAuthorityError{}, "non attendibile"},
+		{errors.New("secret"), "risposta non valida"},
+	} {
+		got := keyError(&url.Error{Op: "Post", URL: "https://secret", Err: tc.cause}).Error()
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "secret") {
+			t.Errorf("atteso %q, ottenuto %q", tc.want, got)
+		}
 	}
 }

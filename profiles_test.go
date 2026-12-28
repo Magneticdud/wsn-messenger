@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,5 +172,28 @@ func TestDeviceLock(t *testing.T) {
 	}
 	if err := a.saveDevices(nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeviceKeySNI(t *testing.T) {
+	isolateDevices(t)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("POST inatteso") }))
+	srv.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return &tls.Config{}, nil }}
+	srv.StartTLS()
+	defer srv.Close()
+	var log bytes.Buffer
+	old := slog.Default()
+	defer slog.SetDefault(old)
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	a := NewApp(config.Config{})
+	a.ctx = t.Context()
+	_, err := a.AddDeviceProfile("desk", srv.URL+"/secret-path", "one", "admin-secret")
+	if err == nil {
+		t.Fatal("atteso errore TLS")
+	}
+	for _, msg := range []string{err.Error(), log.String()} {
+		if !strings.Contains(msg, "SNI") || strings.Contains(msg, "secret") || strings.Contains(msg, "potrebbe") {
+			t.Errorf("diagnostica inattesa: %s", msg)
+		}
 	}
 }

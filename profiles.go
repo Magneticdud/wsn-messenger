@@ -177,7 +177,12 @@ func (a *App) AddDeviceProfile(name, baseURL, session, admin string) (string, er
 	defer cancel()
 	var err error
 	p.KeyID, p.APIKey, err = waha.New(p.BaseURL, admin, session).CreateSessionKey(ctx)
-	if err == nil {
+	if err != nil {
+		slog.Warn("creazione chiave WAHA fallita", "err", err)
+		if errors.Is(err, waha.ErrKeyNotSent) {
+			return "", err
+		}
+	} else {
 		err = a.saveDevices(append(a.managed, p))
 	}
 	if err != nil {
