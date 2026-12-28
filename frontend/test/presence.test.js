@@ -80,3 +80,62 @@ test("subscribe retry is bounded and cancelled by account reset", async () => {
   await flush();
   assert.equal(f.calls.length, 3);
 });
+
+test("syncProfiles elimina localhost e ignora la risposta arrivata dopo il cambio", async () => {
+  const f = fixture();
+  await f.run(`(async () => {
+    state.profiles = ["waha"];
+    state.down.waha = "offline";
+    state.byProfile.waha = [{id:"waha/default"}];
+    api.Profiles = async () => ["desk"];
+    let finish;
+    api.ProfileSessions = () => new Promise(resolve => { finish = resolve; });
+    const pending = loadProfile("waha");
+    await syncProfiles();
+    finish([{id:"waha/default"}]);
+    await pending;
+  })()`);
+  assert.equal(f.run("state.profiles.join()"), "desk");
+  assert.equal(f.run("state.sessions.length"), 0);
+  assert.equal(f.run("state.down.waha || state.byProfile.waha"), undefined);
+  assert.equal(f.run('profileLoads.has("waha")'), false);
+});
+
+test("una nuova chiave con lo stesso nome non riceve QR, codice o bozza precedenti", async () => {
+  const f = fixture();
+  await f.run(`(async () => {
+    devices.set("alpha", {keyId:"old"});
+    document.querySelectorAll = () => [];
+    $("code-form").querySelector = () => ({});
+    api.QR = async () => "qr-old";
+    api.RequestCode = async () => "code-old";
+    api.SendText = async () => { throw Error("offline"); };
+    state.current = "chat";
+    $("text").value = "testo precedente";
+    const ev = {preventDefault() {}};
+    const pending = [setPairMode("qr"), requestCode(ev), send(ev)];
+    devices.delete("alpha");
+    devices.set("alpha", {keyId:"new"});
+    $("pair-code").textContent = "";
+    await Promise.all(pending);
+  })()`);
+  assert.equal(f.run('$("qr").src'), undefined);
+  assert.equal(f.run('$("pair-code").textContent'), "");
+  assert.equal(f.run('$("text").value'), "");
+  assert.equal(f.run("state.drafts.size"), 0);
+});
+
+test("l'invio fallito dopo lo scollegamento non ricrea una bozza", async () => {
+  const f = fixture();
+  await f.run(`(async () => {
+    devices.set("alpha", {keyId:"old"});
+    state.current = "chat";
+    $("text").value = "testo precedente";
+    api.SendText = async () => { throw Error("offline"); };
+    const pending = send({preventDefault() {}});
+    devices.delete("alpha");
+    state.session = "beta/default";
+    await pending;
+  })()`);
+  assert.equal(f.run("state.drafts.size"), 0);
+});

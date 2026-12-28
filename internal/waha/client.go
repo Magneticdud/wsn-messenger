@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,13 +26,27 @@ type Client struct {
 	HTTP    *http.Client
 }
 
+// Il traffico HTTP locale contiene chiavi in chiaro: non inoltrarlo a HTTP_PROXY.
+var directTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	return t
+}()
+
 // New crea un client con timeout ragionevoli.
 func New(baseURL, apiKey, session string) *Client {
+	h := &http.Client{Timeout: 30 * time.Second}
+	if u, err := url.Parse(baseURL); err == nil && u.Scheme == "http" {
+		ip := net.ParseIP(u.Hostname())
+		if strings.EqualFold(u.Hostname(), "localhost") || ip.IsLoopback() || ip.IsPrivate() {
+			h.Transport = directTransport
+		}
+	}
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		APIKey:  apiKey,
 		Session: session,
-		HTTP:    &http.Client{Timeout: 30 * time.Second},
+		HTTP:    h,
 	}
 }
 

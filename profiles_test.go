@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,7 @@ import (
 	"testing"
 
 	"wsn/internal/config"
+	"wsn/internal/waha"
 )
 
 func isolateDevices(t *testing.T) {
@@ -77,7 +80,7 @@ func TestDeviceProfiles(t *testing.T) {
 		t.Fatal("permessi", err)
 	}
 	for _, app := range []*App{a, newApp()} {
-		if got := app.DeviceProfiles(); len(got) != 1 || got[0] != (DeviceInfo{"desk", "one", "device1"}) {
+		if got := app.DeviceProfiles(); len(got) != 1 || got[0] != (DeviceInfo{Name: "desk", Session: "one", KeyID: "device1"}) {
 			t.Fatal(got)
 		}
 		if _, _, err := app.on("desk/two"); err == nil || !strings.Contains(err.Error(), "desk") || !strings.Contains(err.Error(), "two") {
@@ -138,6 +141,9 @@ func TestDeviceConflict(t *testing.T) {
 	if a.DefaultSession() != "local/default" || a.server("desk").base.BaseURL != "https://static.example" || a.server("other") == nil {
 		t.Fatal("profilo errato")
 	}
+	if got := a.DeviceProfiles(); len(got) != 2 || !got[0].Suspended || got[0].KeyID != p.KeyID || got[1].Suspended {
+		t.Fatalf("stato conflitti: %+v", got)
+	}
 	if _, err := a.RemoveDeviceProfile("desk"); err == nil {
 		t.Fatal("rimosso profilo sospeso")
 	}
@@ -180,18 +186,22 @@ func TestDeviceKeySNI(t *testing.T) {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("POST inatteso") }))
 	srv.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return &tls.Config{}, nil }}
 	srv.StartTLS()
-	defer srv.Close()
-	var log bytes.Buffer
-	old := slog.Default()
-	defer slog.SetDefault(old)
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	var captured bytes.Buffer
+	old, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	defer func() {
+		slog.SetDefault(old)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	}()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&captured, nil)))
 	a := NewApp(config.Config{})
 	a.ctx = t.Context()
 	_, err := a.AddDeviceProfile("desk", srv.URL+"/secret-path", "one", "admin-secret", false)
-	if err == nil {
-		t.Fatal("atteso errore TLS")
+	srv.Close()
+	if !errors.Is(err, waha.ErrKeyNotSent) {
+		t.Fatalf("atteso errore prima dell'invio, ottenuto %v", err)
 	}
-	for _, msg := range []string{err.Error(), log.String()} {
+	for _, msg := range []string{err.Error(), captured.String()} {
 		if !strings.Contains(msg, "SNI") || strings.Contains(msg, "secret") || strings.Contains(msg, "potrebbe") {
 			t.Errorf("diagnostica inattesa: %s", msg)
 		}
@@ -220,10 +230,71 @@ func TestLANHTTPConsent(t *testing.T) {
 	if err := restored.loadDevices(); err != nil || restored.server("desk") == nil || !restored.managed[0].AllowLANHTTP {
 		t.Fatal("consenso perso al riavvio", err)
 	}
-	for _, host := range []string{"172.32.0.1", "8.8.8.8", "169.254.169.254", "[2001:db8::1]", "192.168.0.1.example.org", "192.168.0.1@8.8.8.8", "waha.local"} {
+	for _, host := range []string{"192.168.001.001", "192.168.1", "0xc0.0xa8.1.1", "172.32.0.1", "8.8.8.8", "169.254.169.254", "[2001:db8::1]", "192.168.0.1.example.org", "192.168.0.1@8.8.8.8", "waha.local"} {
 		p.BaseURL = "http://" + host
-		if a.checkDevice(p) == nil {
-			t.Fatalf("HTTP fuori LAN: %s", host)
+		for _, consent := range []bool{false, true} {
+			p.AllowLANHTTP = consent
+			if a.checkDevice(p) == nil {
+				t.Fatalf("HTTP fuori LAN: %s consenso=%t", host, consent)
+			}
 		}
+	}
+}
+
+func TestImplicitLocalLifecycle(t *testing.T) {
+	isolateDevices(t)
+	for _, key := range []string{"WAHA_URL", "WAHA_API_KEY", "WAHA_SESSION", "WSN_RECORD_DIR"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func() *App {
+		t.Helper()
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := NewApp(cfg)
+		if err := a.loadDevices(); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	a := load()
+	if a.server("waha") == nil || a.DefaultSession() != "waha/default" {
+		t.Fatal("manca il server di primo avvio")
+	}
+	stopped := false
+	a.server("waha").cancel = func() { stopped = true }
+	for _, name := range []string{"desk", "shop", "home"} {
+		p := deviceProfile{Profile: config.Profile{Name: name, BaseURL: "https://example.org", APIKey: "test"}, Session: "one", KeyID: name}
+		if err := a.saveDevices(append(a.managed, p)); err != nil {
+			t.Fatal(err)
+		}
+		a.activate(p)
+	}
+	if !stopped || a.server("waha") != nil || a.DefaultSession() != "desk/one" {
+		t.Fatal("localhost ancora attivo", a.Profiles())
+	}
+	if err := a.RememberSession("shop/one"); err != nil {
+		t.Fatal(err)
+	}
+	a = load()
+	if len(a.Profiles()) != 3 || a.server("waha") != nil || a.DefaultSession() != "shop/one" {
+		t.Fatal("riavvio", a.Profiles(), a.DefaultSession())
+	}
+	t.Setenv("WAHA_URL", "http://localhost:3000")
+	explicit := load()
+	if len(explicit.Profiles()) != 4 || explicit.server("waha") == nil {
+		t.Fatal("localhost esplicito rimosso")
+	}
+	for _, name := range a.Profiles() {
+		if _, err := a.RemoveDeviceProfile(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a.server("waha") == nil || a.DefaultSession() != "waha/default" {
+		t.Fatal("localhost non ripristinato")
 	}
 }

@@ -150,10 +150,14 @@ esistente e la chiave admin. WSN usa la chiave admin una volta sola senza
 salvarla e apre subito il nuovo account. Usa HTTPS. HTTP è ammesso su
 localhost e loopback. Per gli IP privati (IPv4 RFC 1918 e IPv6 ULA) puoi
 accettare esplicitamente HTTP in **Gestisci chiavi**. Il consenso è salvato
-solo per quel profilo in `devices.json`. Chi intercetta il traffico può leggere
+solo per quel profilo in `devices.json`. Per HTTP su localhost, loopback e IP
+privati, le richieste e il WebSocket ignorano `HTTP_PROXY` e si collegano
+direttamente al server. Chi intercetta il traffico può leggere
 anche la chiave admin e i messaggi. Per nomi di rete e IP pubblici serve HTTPS.
 **Scollega** rimuove solo il profilo locale.
-I profili manuali continuano a funzionare come prima.
+Il profilo automatico `waha` su localhost resta attivo solo in assenza di
+profili dispositivo e torna quando scolleghi l’ultimo. I profili configurati
+esplicitamente restano attivi anche se puntano a localhost.
 
 Accanto a `config.json`, `devices.json` contiene le chiavi dedicate **in
 chiaro** (permessi 0600 su Unix) e i relativi ID. Non condividerlo.
@@ -167,7 +171,8 @@ Il sistema operativo rilascia il blocco di scrittura alla chiusura del
 processo, anche dopo un arresto anomalo. Lascia al suo posto `devices.json.lck`.
 Se due profili hanno lo stesso nome (anche con maiuscole diverse), WSN
 mantiene attivo il profilo statico, sospende quello in `devices.json`
-e ignora l’ultimo account ricordato con quel nome. Per riattivare il
+e ignora l’ultimo account ricordato con quel nome. **Gestisci chiavi** mostra
+il profilo sospeso e il suo ID pubblico. Per riattivare il
 dispositivo, rinomina il profilo statico e aggiorna gli eventuali riferimenti
 in `config.json` o `WAHA_SESSION`, poi riavvia WSN.
 

@@ -27,8 +27,8 @@
     const mk = (i, body, fromMe) => ({ id: "m" + i, from: fromMe ? me : peer, to: fromMe ? peer : me, fromMe, timestamp: now - 600 + i * 30, body });
     const demoDevices = new Map();
     window.go = { main: { App: {
-      Recording: async () => "", Profiles: async () => ["demo"], DefaultSession: async () => "demo/default",
-      DeviceProfiles: async () => [],
+      Recording: async () => "", Profiles: async () => ["demo", ...demoDevices.keys()], DefaultSession: async () => "demo/default",
+      DeviceProfiles: async () => Array.from(demoDevices, ([name, session]) => ({ name, session, keyId: "demo-" + name })),
       AddDeviceProfile: async (name, url, session) => {
         if (name === "demo" || demoDevices.has(name)) throw Error("Profilo già presente");
         demoDevices.set(name, session);

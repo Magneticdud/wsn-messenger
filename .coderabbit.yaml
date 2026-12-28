@@ -1,0 +1,4 @@
+reviews:
+  path_filters:
+    # frontend/dist contiene i sorgenti caricati direttamente da Wails.
+    - "**/dist/**"

@@ -259,6 +259,8 @@
     try { url = new URL(value); } catch { return false; }
     if (url.protocol !== "http:" || url.username || url.password) return false;
     const host = url.hostname;
+    // URL espande anche IPv4 abbreviati, ottali ed esadecimali che Go rifiuta.
+    if (!host.startsWith("[") && /^http:\/\/([^:/?#]+)/i.exec(value.trim())?.[1] !== host) return false;
     if (/^\[f[cd][0-9a-f]{2}:/.test(host)) return true;
     const mapped = host.match(/^\[::ffff:([0-9a-f]+):[0-9a-f]+\]$/);
     if (!mapped && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;

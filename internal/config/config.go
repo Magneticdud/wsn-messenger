@@ -36,6 +36,9 @@ type Config struct {
 	// SessionFromEnv dice che Session viene da WAHA_SESSION: una scelta
 	// esplicita per questo avvio, che vince sull'ultimo account ricordato.
 	SessionFromEnv bool `json:"-"`
+
+	// ImplicitLocal distingue il server di primo avvio da localhost configurato esplicitamente.
+	ImplicitLocal bool `json:"-"`
 }
 
 // LegacyProfile è il nome del profilo implicito della configurazione a un solo server.
@@ -78,6 +81,7 @@ func Load() (Config, error) {
 		}
 	}
 	_, c.SessionFromEnv = os.LookupEnv("WAHA_SESSION")
+	c.ImplicitLocal = len(c.Profiles) == 0 && c.BaseURL == "" && c.APIKey == "" && c.Session == ""
 	if c.Session == "" {
 		c.Session = "default"
 	}

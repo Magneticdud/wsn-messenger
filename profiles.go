@@ -49,7 +49,7 @@ func (a *App) checkDevice(p deviceProfile) error {
 	}
 	local := strings.EqualFold(u.Hostname(), "localhost") || ip.IsLoopback()
 	if u.Scheme != "https" && !(local && u.Scheme == "http") {
-		return errors.New("usa HTTPS oppure indica un IP privato della LAN")
+		return errors.New("usa HTTPS oppure indica un IP privato della LAN (IPv4 in quattro numeri decimali senza zeri iniziali)")
 	}
 	return nil
 }
@@ -73,6 +73,10 @@ func (a *App) loadDevices() error {
 	list, err := readDevices()
 	if err != nil {
 		return err
+	}
+	// Prima dello startup anche un dispositivo chiamato "waha" ha la precedenza.
+	if len(list) > 0 && a.fallback != nil {
+		a.profiles = nil
 	}
 	seen := map[string]bool{}
 	a.conflicts = map[string]bool{}
@@ -154,6 +158,12 @@ func (a *App) activate(p deviceProfile) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.fallback != nil && len(a.profiles) == 1 && a.profiles[0] == a.fallback {
+		if stop := a.fallback.cancel; stop != nil {
+			stop()
+		}
+		a.profiles = nil
+	}
 	a.managed = append(a.managed, p)
 	a.profiles = append(a.profiles, s)
 	if a.running {
@@ -230,6 +240,12 @@ func (a *App) RemoveDeviceProfile(name string) (string, error) {
 		}
 		a.profiles = slices.Delete(a.profiles, j, j+1)
 		a.managed = next
+		if len(a.profiles) == 0 && a.fallback != nil {
+			a.profiles = append(a.profiles, a.fallback)
+			if a.running {
+				a.connect(a.fallback)
+			}
+		}
 		return p.KeyID, nil
 	}
 	return "", errProfile
@@ -237,9 +253,10 @@ func (a *App) RemoveDeviceProfile(name string) (string, error) {
 
 // DeviceInfo espone alla GUI solo i dati pubblici dei profili gestibili.
 type DeviceInfo struct {
-	Name    string `json:"name"`
-	Session string `json:"session"`
-	KeyID   string `json:"keyId"`
+	Name      string `json:"name"`
+	Session   string `json:"session"`
+	KeyID     string `json:"keyId"`
+	Suspended bool   `json:"suspended"`
 }
 
 func (a *App) DeviceProfiles() []DeviceInfo {
@@ -247,9 +264,7 @@ func (a *App) DeviceProfiles() []DeviceInfo {
 	defer a.edit.Unlock()
 	out := []DeviceInfo{}
 	for _, p := range a.managed {
-		if !a.conflicts[strings.ToLower(p.Name)] {
-			out = append(out, DeviceInfo{p.Name, p.Session, p.KeyID})
-		}
+		out = append(out, DeviceInfo{Name: p.Name, Session: p.Session, KeyID: p.KeyID, Suspended: a.conflicts[strings.ToLower(p.Name)]})
 	}
 	return out
 }

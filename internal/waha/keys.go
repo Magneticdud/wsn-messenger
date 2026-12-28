@@ -107,7 +107,7 @@ func (c *Client) CreateSessionKey(ctx context.Context) (id, key string, err erro
 		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
 	})
 	if err := client.do(postCtx, http.MethodPost, "/api/keys", nil, body, &result); err != nil {
-		if !connected.Load() && client.HTTP.Transport == nil {
+		if !connected.Load() && (client.HTTP.Transport == nil || client.HTTP.Transport == directTransport) {
 			return "", "", fmt.Errorf("%w: %w", ErrKeyNotSent, keyError(err))
 		}
 		return result.ID, "", keyError(err)
