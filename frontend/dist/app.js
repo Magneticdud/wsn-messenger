@@ -96,7 +96,40 @@ function copyWithEmoji(e) {
   e.preventDefault();
 }
 
-function setStatus(text) { $("statusbar").textContent = text; }
+const connections = new Map();
+function setStatus(text) {
+  const profile = splitAccount(state.session).profile;
+  const connection = connections.get(profile);
+  $("statusbar").textContent = connection && connection !== "connected"
+    ? `${profile}: ${connection === "connecting" ? "Connessione a WAHA in corso…" : "WAHA non raggiungibile o rete assente. Riconnessione automatica…"}`
+    : text;
+}
+
+// Il WebSocket gestisce il proprio backoff. Questo timer recupera invece
+// le letture REST fallite anche quando il WebSocket è rimasto collegato.
+const recovery = new Map();
+function scheduleRecovery(profile) {
+  if (recovery.has(profile)) return;
+  const retry = { delay: 1000, timer: null };
+  recovery.set(profile, retry);
+  const schedule = () => {
+    retry.timer = setTimeout(async () => {
+      if (!state.profiles.includes(profile)) { recovery.delete(profile); return; }
+      let ok = await loadProfile(profile);
+      if (ok && splitAccount(state.session).profile === profile) {
+        if (!state.ready) await initAccount();
+        ok = !state.down[profile] && await refreshSession();
+      }
+      if (ok) {
+        recovery.delete(profile);
+      } else if (recovery.get(profile) === retry) {
+        retry.delay = Math.min(retry.delay * 2, 30000);
+        schedule();
+      }
+    }, retry.delay);
+  };
+  schedule();
+}
 function fail(where, err) { console.error(where, err); setStatus("⚠ " + where + ": " + err); }
 
 // ---------- lista contatti ----------
@@ -545,6 +578,7 @@ async function fetchProfile(profile) {
     state.down[profile] = String(e);
     console.error("account", profile, e);
     ok = false;
+    scheduleRecovery(profile);
   }
   state.sessions = state.profiles.flatMap((p) => state.byProfile[p] || []);
   const down = Object.keys(state.down);
@@ -633,7 +667,16 @@ function switchAccount(name) {
 
 let pairTimer = null;
 
-async function refreshSession() {
+const statusLoads = new Map();
+function refreshSession() {
+  const session = state.session;
+  if (!statusLoads.has(session)) {
+    statusLoads.set(session, fetchSession().finally(() => statusLoads.delete(session)));
+  }
+  return statusLoads.get(session);
+}
+
+async function fetchSession() {
   const session = state.session;
   const linked = trackDevice(session);
   let s;
@@ -645,16 +688,18 @@ async function refreshSession() {
       setStatus(`L'account ${label(session)} non esiste sul server`);
       if (devices.has(splitAccount(session).profile)) {
         showPair("msg", { msg: "Sessione assente. Ricreala su WAHA con una chiave admin." });
-        return;
+        return true;
       }
       showPair("msg", { msg: `L'account «${label(session)}» non esiste ancora sul server WAHA.`, start: "Crea e avvia" });
+      return true;
     } else {
-      fail("WAHA non raggiungibile", e);
+      scheduleRecovery(splitAccount(session).profile);
+      fail("WAHA non raggiungibile — nuovo tentativo automatico", e);
       showPair("msg", { msg: "WAHA non raggiungibile: " + e });
     }
-    return;
+    return false;
   }
-  if (!linked() || session !== state.session) return;
+  if (!linked() || session !== state.session) return true;
   if (pairingChanged(state.meId, s)) {
     // Un altro abbinamento (o un altro telefono): chat, anteprime e nomi a video
     // sono del precedente. Si salva la bozza, si azzera e si ricarica al WORKING.
@@ -664,7 +709,7 @@ async function refreshSession() {
   state.meId = nextMeId(state.meId, s);
   if (s.me) $("me-name").textContent = s.me.pushName || displayId(s.me.id);
   setStatus(`${label(session)}: ${s.status}` + (s.engine && s.engine.engine ? ` · ${s.engine.engine}` : ""));
-  if (state.pairView === "new") return; // non portare via il modulo a chi sta scrivendo
+  if (state.pairView === "new") return true; // non portare via il modulo a chi sta scrivendo
   if (s.status === "WORKING") {
     state.pairDismissed = false; // se si scollega, la finestra deve tornare
     hidePair();
@@ -677,6 +722,7 @@ async function refreshSession() {
     showPair("msg", { msg: `Avvio di «${label(session)}»: ${s.status}...` });
     schedulePairRefresh(3000);
   }
+  return true;
 }
 
 // showPair apre la finestra in una delle viste: "msg" (testo e forse un
@@ -892,17 +938,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
 
   window.runtime.EventsOn("waha:event", onEvent);
-  window.runtime.EventsOn("waha:ws", (s, profile) => {
-    if (s !== "connected") {
-      if (splitAccount(state.session).profile === profile) setStatus(`Eventi${state.profiles.length > 1 ? " " + profile : ""}: ${s}`);
-      return;
-    }
-    // Finché l'avvio non è riuscito, solo il server dell'account scelto lo
-    // ritenta: un altro server che si ricollega aggiorna solo i suoi account.
-    if (!state.ready && splitAccount(state.session).profile === profile) { initAccount(); return; }
-    loadProfile(profile);
-    if (splitAccount(state.session).profile === profile) refreshSession();
-  });
+  window.runtime.EventsOn("waha:ws", onConnection);
 
   const rec = await api.Recording();
   if (rec) console.info("registrazione eventi in", rec);
@@ -970,5 +1006,18 @@ async function doInitAccount() {
     return;
   }
   renderAccounts();
-  refreshSession();
+  return refreshSession();
+}
+
+function onConnection(s, profile) {
+  connections.set(profile, s);
+  if (s !== "connected") {
+    if (splitAccount(state.session).profile === profile) setStatus("");
+    return;
+  }
+  // Finché l'avvio non è riuscito, solo il server dell'account scelto lo
+  // ritenta: un altro server che si ricollega aggiorna solo i suoi account.
+  if (!state.ready && splitAccount(state.session).profile === profile) { initAccount(); return; }
+  loadProfile(profile);
+  if (splitAccount(state.session).profile === profile) refreshSession();
 }
