@@ -101,7 +101,7 @@ function setStatus(text) {
   const profile = splitAccount(state.session).profile;
   const connection = connections.get(profile);
   $("statusbar").textContent = connection && connection !== "connected"
-    ? `${profile}: ${connection === "connecting" ? "Connessione a WAHA in corso…" : "WAHA non raggiungibile o rete assente. Riconnessione automatica…"}`
+    ? `${profile}: ${connection === "connecting" ? "Connessione a WAHA in corso…" : "WAHA non raggiungibile o rete assente. Riconnessione automatica…"}${text.startsWith("⚠") ? " · " + text : ""}`
     : text;
 }
 
@@ -117,8 +117,14 @@ function scheduleRecovery(profile) {
       if (!state.profiles.includes(profile)) { recovery.delete(profile); return; }
       let ok = await loadProfile(profile);
       if (ok && splitAccount(state.session).profile === profile) {
+        const session = state.session;
         if (!state.ready) await initAccount();
         ok = !state.down[profile] && await refreshSession();
+        // Una risposta del vecchio account non recupera quello appena scelto.
+        if (state.session !== session && splitAccount(state.session).profile === profile) ok = false;
+      } else if (ok && !Object.keys(state.down).length) {
+        // L'ultimo server secondario è tornato: togli l'avviso globale.
+        await refreshSession();
       }
       if (ok) {
         recovery.delete(profile);
@@ -670,10 +676,19 @@ let pairTimer = null;
 const statusLoads = new Map();
 function refreshSession() {
   const session = state.session;
-  if (!statusLoads.has(session)) {
-    statusLoads.set(session, fetchSession().finally(() => statusLoads.delete(session)));
+  let load = statusLoads.get(session);
+  if (!load) statusLoads.set(session, (load = { running: null, queued: null }));
+  if (!load.running) {
+    load.running = fetchSession().finally(() => { load.running = null; });
+    return load.running;
   }
-  return statusLoads.get(session);
+  // Un evento arrivato durante la lettura potrebbe essere più recente della
+  // risposta in volo: conserva una lettura finale senza sovrapporle.
+  if (!load.queued) load.queued = load.running.then(() => {
+    load.queued = null;
+    return state.session === session ? refreshSession() : true;
+  });
+  return load.queued;
 }
 
 async function fetchSession() {

@@ -198,6 +198,8 @@ test("recupero conserva il backoff quando solo Status fallisce e serializza Stat
   f.run('refreshSession(); refreshSession();');
   assert.equal(f.run('statusCalls'), 1);
   f.run('releaseStatus();'); await flush();
+  assert.equal(f.run('statusCalls'), 2); // lettura finale accodata
+  f.run('releaseStatus();'); await flush();
   assert.deepEqual(f.delays, [1000, 2000]);
   f.tick(); await flush();
   f.run('releaseStatus();'); await flush();
@@ -217,4 +219,71 @@ test("account assente dopo outage termina il recupero invece di ritentare il 404
   f.tick(); await flush();
   assert.equal(f.run('recovery.size'), 0);
   assert.equal(f.timers.size, 0);
+});
+
+
+test("cambio account durante recovery conserva il retry per il nuovo account", async () => {
+  const f = fixture();
+  f.run(`
+    state.profiles = ["alpha"]; state.ready = true;
+    renderAccounts = () => {}; showPair = () => {}; hidePair = () => {}; loadChats = () => {};
+    api.ProfileSessions = async () => [];
+    let releaseA, bCalls = 0;
+    api.Status = async session => {
+      if (session === "alpha/default") return await new Promise(resolve => { releaseA = resolve; });
+      if (++bCalls === 1) throw Error("rete b");
+      return {status:"WORKING"};
+    };
+    scheduleRecovery("alpha");
+  `);
+  f.tick(); await flush();
+  f.run('state.session = "alpha/b"; refreshSession();'); await flush();
+  f.run('releaseA({status:"WORKING"});'); await flush();
+  assert.equal(f.run('recovery.size'), 1);
+  assert.equal(f.timers.size, 1);
+  f.tick(); await flush();
+  assert.equal(f.run('bCalls'), 2);
+  assert.equal(f.run('recovery.size'), 0);
+});
+
+test("session.status durante Status STOPPED accoda una lettura WORKING e carica chat", async () => {
+  const f = fixture();
+  f.run(`
+    state.profiles = ["alpha"]; renderAccounts = () => {};
+    showPair = () => {}; hidePair = () => {};
+    let calls = 0, releaseOld, chatsLoaded = 0;
+    api.ProfileSessions = async () => [];
+    api.Status = async () => ++calls === 1 ? await new Promise(resolve => { releaseOld = resolve; }) : {status:"WORKING"};
+    loadChats = () => { chatsLoaded++; };
+    refreshSession();
+    onEvent("session.status", "alpha/default", {status:"WORKING"});
+  `);
+  assert.equal(f.run('calls'), 1);
+  f.run('releaseOld({status:"STOPPED"});'); await flush();
+  assert.equal(f.run('calls'), 2);
+  assert.equal(f.run('chatsLoaded'), 1);
+  assert.match(f.run('$("statusbar").textContent'), /WORKING/);
+});
+
+test("errore invio rimane visibile insieme alla disconnessione", () => {
+  const f = fixture();
+  f.run('onConnection("disconnected: mock", "alpha"); fail("invio", "messaggio non inviato");');
+  const text = f.run('$("statusbar").textContent');
+  assert.match(text, /Riconnessione automatica/);
+  assert.match(text, /invio: messaggio non inviato/);
+});
+
+test("recupero ultimo profilo secondario ripristina lo stato selezionato", async () => {
+  const f = fixture();
+  f.run(`
+    state.profiles = ["alpha", "beta"]; state.ready = true;
+    state.down.beta = "offline";
+    renderAccounts = () => {}; showPair = () => {}; hidePair = () => {}; loadChats = () => {};
+    api.ProfileSessions = async () => [];
+    api.Status = async () => ({status:"WORKING"});
+    setStatus("⚠ non risponde: beta"); scheduleRecovery("beta");
+  `);
+  f.tick(); await flush();
+  assert.match(f.run('$("statusbar").textContent'), /WORKING/);
+  assert.doesNotMatch(f.run('$("statusbar").textContent'), /non risponde/);
 });

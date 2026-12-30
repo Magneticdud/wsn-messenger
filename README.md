@@ -269,7 +269,8 @@ Per provare l'interfaccia senza WAHA né Wails:
 la disconnessione e il client riprova automaticamente con attese crescenti
 da 1 a 30 secondi. Anche gli elenchi account che non rispondono vengono
 richiesti di nuovo; non occorre riavviare l’app. La riconnessione aggiorna
-lo stato dell’account senza reinviare messaggi.
+lo stato dell’account senza reinviare messaggi. Gli errori delle operazioni,
+compresi gli invii falliti, restano visibili accanto all’avviso di connessione.
 
 **Collegare un telefono.** Quando l'account non è collegato si apre la finestra
 di accesso. Se la sessione è ferma, o non esiste ancora sul server, c'è il bottone
