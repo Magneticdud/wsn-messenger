@@ -323,3 +323,24 @@ test("incoming message reaches the open chat once even with both event names", (
   f.run('onEvent("message.any", state.session, reply)');
   assert.equal(f.run("shown.length"), 1);
 });
+
+test("incoming messages recover failed typing only for the open chat", async () => {
+  let attempts = 0;
+  const f = fixture(async () => { if (++attempts <= 2) throw Error("temporary"); });
+  f.run(`
+    state.current = "123@c.us";
+    state.chats = [{id:state.current}, {id:"456@c.us"}];
+    appendMsg = () => {};
+    api.MarkSeen = async () => {};
+    const receive = (id, from) => onEvent("message", state.session, {id, from, body:"ciao"});
+    subscribeTyping(state.current);
+  `);
+  await flush();
+  f.tick();
+  await flush();
+  f.run('receive("a", "456@c.us")');
+  assert.equal(attempts, 2);
+  f.run('receive("b", state.current); receive("c", state.current)');
+  assert.equal(attempts, 3);
+  assert.deepEqual(f.calls[2], ["alpha/default", "123@c.us"]);
+});

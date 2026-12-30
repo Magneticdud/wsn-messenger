@@ -903,7 +903,10 @@ function onEvent(name, session, p) {
       bumpChat(p);
       if (chatOf(p) === state.current) {
         appendMsg(p);
-        if (!p.fromMe) api.MarkSeen(session, state.current).catch(() => {});
+        if (!p.fromMe) {
+          subscribeTyping(state.current);
+          api.MarkSeen(session, state.current).catch(() => {});
+        }
       }
       break;
     }
