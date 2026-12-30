@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -323,6 +324,13 @@ func (a *App) Chats(account string, limit int) ([]waha.ChatSummary, error) {
 	// I nomi vengono dalla rubrica (letta in blocco e tenuta in cache); se
 	// la rubrica non si legge restano quelli dell'overview.
 	srv.book.NameChats(ctx, c, &srv.lids, chats)
+	if dir, err := os.UserCacheDir(); err == nil {
+		c.CachePictures(ctx, filepath.Join(dir, "wsn", "pictures"), chats)
+	} else {
+		for i := range chats {
+			chats[i].Picture = ""
+		}
+	}
 	return chats, nil
 }
 

@@ -380,3 +380,14 @@ La lista contatti distingue Online, Non in linea e Gruppi. La presenza viene oss
 La conversazione carica inizialmente 50 messaggi. Scorrendo in cima vengono
 caricate pagine precedenti di 50 messaggi, mantenendo la posizione di lettura
 e ignorando i duplicati. La ricerca locale comprende tutta la cronologia caricata.
+
+Le foto nella lista contatti e nell'intestazione della chat vengono dalle chat
+recenti di WAHA. Le immagini sono conservate per 24 ore nella cartella cache
+utente `wsn/pictures` (su Linux, `$XDG_CACHE_HOME/wsn/pictures` oppure
+`~/.cache/wsn/pictures`); si può cancellarla a programma chiuso. La cache è
+separata per server, sessione, account WhatsApp verificato, contatto e URL.
+Un errore di rete conserva la foto già salvata; foto mancanti, non valide o
+non accessibili mostrano l'icona del contatto o del gruppo. Il caricamento ha
+un limite complessivo di cinque secondi e quattro download contemporanei,
+con immagini di massimo 2 MiB. Le chiavi WAHA vengono inviate solo al server
+configurato e i redirect delle immagini non vengono seguiti.

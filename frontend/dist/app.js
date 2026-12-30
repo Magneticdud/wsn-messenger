@@ -171,7 +171,17 @@ function renderChats() {
       last.className = "last";
       appendText(last, preview(c.lastMessage));
       who.append(name, last);
-      li.append(dot, who);
+      const avatar = document.createElement("span");
+      avatar.className = "contact-avatar";
+      avatar.textContent = isGroup(c.id) ? "👥" : "👤";
+      if (c.picture) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.addEventListener("error", () => img.remove());
+        img.src = c.picture;
+        avatar.append(img);
+      }
+      li.append(avatar, dot, who);
       li.addEventListener("dblclick", () => openChat(c.id));
       li.addEventListener("click", () => openChat(c.id));
       ul.append(li);
@@ -333,6 +343,7 @@ async function openChat(id) {
   $("typing").classList.add("hidden");
   $("peer-name").textContent = nameOf(id);
   $("peer-sub").textContent = displayId(id);
+  $("peer-pic").onerror = () => $("peer-pic").classList.add("hidden");
   $("peer-pic").src = c.picture || "";
   $("peer-pic").classList.toggle("hidden", !c.picture);
   $("log").replaceChildren();
