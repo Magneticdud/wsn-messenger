@@ -1,10 +1,15 @@
 package waha
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	_ "golang.org/x/image/webp"
 )
 
 // CachePictures replaces remote picture URLs with local image data. Identity is
@@ -42,12 +49,6 @@ func (c *Client) CachePictures(ctx context.Context, dir string, chats []ChatSumm
 		wg.Add(1)
 		go func(chat *ChatSummary, remote string) {
 			defer wg.Done()
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				return
-			}
-			defer func() { <-slots }()
 			key := fmt.Sprintf("%x", sha256.Sum256([]byte(c.BaseURL+"\x00"+c.Session+"\x00"+info.Me.ID+"\x00"+chat.ID+"\x00"+remote)))
 			path := filepath.Join(dir, key)
 			var data []byte
@@ -55,7 +56,15 @@ func (c *Client) CachePictures(ctx context.Context, dir string, chats []ChatSumm
 				data, _ = io.ReadAll(io.LimitReader(f, (2<<20)+1))
 				f.Close()
 			}
-			if st, err := os.Stat(path); err != nil || time.Since(st.ModTime()) > 24*time.Hour || pictureData(data) == "" {
+			cached := pictureData(data)
+			chat.Picture = cached
+			if st, err := os.Stat(path); err != nil || time.Since(st.ModTime()) > 24*time.Hour || cached == "" {
+				select {
+				case slots <- struct{}{}:
+				case <-ctx.Done():
+					return
+				}
+				defer func() { <-slots }()
 				if fresh := c.fetchPicture(ctx, remote); fresh != nil {
 					data = fresh
 					if os.MkdirAll(dir, 0o700) == nil {
@@ -79,6 +88,14 @@ func (c *Client) CachePictures(ctx context.Context, dir string, chats []ChatSumm
 
 func pictureData(data []byte) string {
 	if len(data) == 0 || len(data) > 2<<20 {
+		return ""
+	}
+	// Bound decoded memory before decoding the full stream (including truncation).
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 4096 || cfg.Height > 4096 || int64(cfg.Width)*int64(cfg.Height) > 4<<20 {
+		return ""
+	}
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
 		return ""
 	}
 	mime := http.DetectContentType(data)

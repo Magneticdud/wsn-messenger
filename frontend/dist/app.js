@@ -231,9 +231,25 @@ function subscribeContacts() {
 function bumpChat(m) {
   const r = bumpChatList(state.chats, m, state.current);
   state.chats = r.chats;
+  if (r.created) refreshChatSummary(r.chatId);
   subscribeContacts();
   if (r.unread) state.unread.add(r.chatId);
   renderChats();
+}
+
+// Enrich only metadata: a response must not overwrite newer live previews/order.
+async function refreshChatSummary(id) {
+  const session = state.session, gen = state.chatsGen;
+  try {
+    const chats = (await api.Chats(session, 100)) || [];
+    if (session !== state.session || gen !== state.chatsGen) return;
+    const summary = chats.find(c => c.id === id);
+    const chat = state.chats.find(c => c.id === id);
+    if (!summary || !chat) return;
+    chat.name = summary.name;
+    chat.picture = summary.picture;
+    renderChats();
+  } catch (e) { fail("foto contatto", e); }
 }
 
 // ---------- conversazione ----------

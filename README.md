@@ -389,5 +389,7 @@ separata per server, sessione, account WhatsApp verificato, contatto e URL.
 Un errore di rete conserva la foto già salvata; foto mancanti, non valide o
 non accessibili mostrano l'icona del contatto o del gruppo. Il caricamento ha
 un limite complessivo di cinque secondi e quattro download contemporanei,
-con immagini di massimo 2 MiB. Le chiavi WAHA vengono inviate solo al server
+con immagini decodificabili di massimo 2 MiB e 4 megapixel (lato massimo
+4096 pixel). Le foto salvate restano disponibili anche quando i download sono
+occupati; le nuove chat ricevute dal vivo aggiornano nome e foto. Le chiavi WAHA vengono inviate solo al server
 configurato e i redirect delle immagini non vengono seguiti.

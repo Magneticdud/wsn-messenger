@@ -27,11 +27,13 @@
   function bumpChatList(chats, m, current) {
     const id = chatOf(m);
     let c = chats.find((x) => x.id === id);
+    const created = !c;
     if (!c) c = { id, name: "", picture: "" };
     c.lastMessage = m;
     return {
       chats: [c, ...chats.filter((x) => x.id !== id)],
       chatId: id,
+      created,
       unread: !m.fromMe && id !== current,
     };
   }
