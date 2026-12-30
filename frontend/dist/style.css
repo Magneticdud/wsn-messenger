@@ -84,12 +84,6 @@ body {
 .chats li.active {
   background: linear-gradient(180deg, #fdfeff, #d9ecff); border-color: #8fbbe6;
 }
-.chats li .dot {
-  width: 12px; height: 12px; flex: none; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #d7ffc4, var(--green) 60%, #237015);
-  box-shadow: 0 0 0 1px rgba(0,0,0,.15);
-}
-.chats li .dot.group { background: radial-gradient(circle at 35% 30%, #d9ecff, #3a8ad8 60%, #1c5fa8); }
 .chats li .who { min-width: 0; flex: 1; }
 .chats li .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chats li .last { color: #6b7f93; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -221,8 +215,6 @@ body {
 #message-results { font-size: 12px; }
 .msg[hidden] { display: none; }
 
-.chats li.presence-heading { font-weight: bold; color: #536b80; margin-top: 8px; }
-.chats li .dot.offline { background: #b4bcc4; }
 
 #devices { margin: auto; padding: 0; width: min(420px, 94vw); max-height: 92vh; overflow: auto; background: #f5faff; color: inherit; font: inherit; }
 #devices::backdrop { background: rgba(14,60,116,.35); }

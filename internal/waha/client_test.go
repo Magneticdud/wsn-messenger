@@ -390,3 +390,11 @@ func TestWebSocketUsesClientTransport(t *testing.T) {
 		t.Fatalf("trasporto WebSocket inatteso: %v", err)
 	}
 }
+
+func TestSendTextIDOnly(t *testing.T) {
+	c, _ := serve(t, 201, []byte(`{"id":"abc"}`))
+	m, err := c.SendText(context.Background(), "123@c.us", "ciao", "")
+	if err != nil || m.ID != "abc" || !m.FromMe || m.To != "123@c.us" || m.Body != "ciao" || m.Timestamp <= 0 {
+		t.Fatalf("messaggio %+v, errore %v", m, err)
+	}
+}

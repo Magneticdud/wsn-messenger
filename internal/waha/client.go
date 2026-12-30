@@ -204,7 +204,18 @@ func (c *Client) SendText(ctx context.Context, chatID, text, replyTo string) (*M
 	}
 	var m Message
 	err := c.do(ctx, http.MethodPost, "/api/sendText", nil, body, &m)
-	return &m, err
+	if err != nil {
+		return nil, err
+	}
+	// WAHA può confermare l'invio con il solo ID.
+	m.FromMe, m.To = true, chatID
+	if m.Body == "" {
+		m.Body = text
+	}
+	if m.Timestamp == 0 {
+		m.Timestamp = time.Now().Unix()
+	}
+	return &m, nil
 }
 
 // SendSeen segna come letti i messaggi non letti della chat.

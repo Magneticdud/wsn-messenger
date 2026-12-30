@@ -28,26 +28,24 @@ function fixture(subscribe = async () => {}) {
 
 test("subscribe: contacts only, once per account, renewed after account reset", () => {
   const f = fixture();
-  f.run('state.chats = [{id:"123@c.us"}, {id:"group@g.us"}]; subscribeContacts(); subscribeContacts();');
+  f.run('state.chats = [{id:"123@c.us"}, {id:"group@g.us"}]; subscribeTyping("group@g.us"); subscribeTyping("123@c.us"); subscribeTyping("123@c.us");');
   assert.deepEqual(f.calls, [["alpha/default", "123@c.us"]]);
-  f.run('resetConvo(); state.session = "beta/default"; state.chats = [{id:"123@c.us"}]; subscribeContacts();');
+  f.run('resetConvo(); state.session = "beta/default"; state.chats = [{id:"123@c.us"}]; subscribeTyping("123@c.us");');
   assert.deepEqual(f.calls, [["alpha/default", "123@c.us"], ["beta/default", "123@c.us"]]);
 });
 
-test("presence.update: online/typing/recording and offline, ignoring other accounts and groups", () => {
+test("typing only updates the open conversation", () => {
   const f = fixture();
-  for (const presence of ["online", "typing", "recording"]) {
-    f.run(`onEvent("presence.update", "alpha/default", {id:"123@c.us", presences:[{lastKnownPresence:"${presence}"}]});`);
-    assert.equal(f.run('state.presences.get("123@c.us")'), true);
-  }
-  f.run('onEvent("presence.update", "beta/default", {id:"123@c.us", presences:[{lastKnownPresence:"offline"}]});');
-  assert.equal(f.run('state.presences.get("123@c.us")'), true);
-  f.run('onEvent("presence.update", "alpha/default", {id:"123@c.us", presences:[{lastKnownPresence:"offline"}]});');
-  assert.equal(f.run('state.presences.get("123@c.us")'), false);
-  f.run('onEvent("presence.update", "alpha/default", {id:"group@g.us", presences:[{lastKnownPresence:"online"}]});');
-  assert.equal(f.run('state.presences.has("group@g.us")'), false);
-  f.run('resetConvo();');
-  assert.equal(f.run('state.presences.size'), 0);
+  f.run(`state.current = "123@c.us";
+    let hidden = true;
+    $("typing").classList.toggle = (_, value) => hidden = value;
+    const event = {id:state.current, presences:[{lastKnownPresence:"typing"}]};
+    onEvent("presence.update", state.session, event);`);
+  assert.equal(f.run("hidden"), false);
+  f.run('onEvent("presence.update", state.session, {id:"other@c.us"})');
+  assert.equal(f.run("hidden"), false);
+  f.run('onEvent("presence.update", state.session, {id:state.current})');
+  assert.equal(f.run("hidden"), true);
 });
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -55,7 +53,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 test("subscribe retries a transient failure once without incoming messages", async () => {
   let attempts = 0;
   const f = fixture(async () => { if (++attempts === 1) throw Error("temporary"); });
-  f.run('state.chats = [{id:"123@c.us"}]; subscribeContacts();');
+  f.run('state.chats = [{id:"123@c.us"}]; subscribeTyping("123@c.us");');
   await flush();
   assert.equal(f.timers.size, 1);
   f.tick();
@@ -66,13 +64,13 @@ test("subscribe retries a transient failure once without incoming messages", asy
 
 test("subscribe retry is bounded and cancelled by account reset", async () => {
   const f = fixture(async () => { throw Error("temporary"); });
-  f.run('state.chats = [{id:"123@c.us"}]; subscribeContacts();');
+  f.run('state.chats = [{id:"123@c.us"}]; subscribeTyping("123@c.us");');
   await flush();
   f.tick();
   await flush();
   assert.equal(f.calls.length, 2);
   assert.equal(f.timers.size, 0);
-  f.run('subscribeContacts();');
+  f.run('subscribeTyping("123@c.us");');
   await flush();
   const stale = [...f.timers.values()][0];
   f.run('resetConvo(); state.session = "beta/default";');
@@ -302,3 +300,26 @@ test("recupero ultimo profilo secondario ripristina lo stato selezionato", async
  await flush();
  assert.equal(f.run('state.chats[0].picture'), 'other');
  });
+
+test("subscribe skips missing and blank chat IDs while keeping valid contacts", () => {
+  const f = fixture();
+  f.run('["", undefined, null, "  ", "123@c.us"].forEach(subscribeTyping);');
+  assert.deepEqual(f.calls, [["alpha/default", "123@c.us"]]);
+  assert.equal(f.run("state.subscribed.size"), 1);
+});
+
+test("incoming message reaches the open chat once even with both event names", () => {
+  const f = fixture();
+  f.run(`
+    state.current = "123@c.us";
+    const shown = [];
+    appendMsg = m => shown.push(m.body);
+    api.MarkSeen = async () => {};
+    state.chats = [{id:state.current}];
+    const reply = {id:"r1", from:state.current, body:"ciao", fromMe:false};
+    onEvent("message", state.session, reply);
+  `);
+  assert.equal(f.run("shown.join()"), "ciao");
+  f.run('onEvent("message.any", state.session, reply)');
+  assert.equal(f.run("shown.length"), 1);
+});
