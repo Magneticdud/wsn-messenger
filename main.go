@@ -1,4 +1,4 @@
-// wsn messenger: un client WhatsApp leggero in stile MSN Messenger,
+// WSN Messenger: un client WhatsApp leggero in stile MSN Messenger,
 // che parla con WhatsApp attraverso WAHA (motore GOWS).
 package main
 
@@ -33,7 +33,7 @@ func main() {
 		log.Fatal(err)
 	}
 	err = wails.Run(&options.App{
-		Title:            "wsn messenger",
+		Title:            "WSN Messenger",
 		Width:            820,
 		Height:           620,
 		MinWidth:         560,

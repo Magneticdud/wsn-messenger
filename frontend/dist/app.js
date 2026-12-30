@@ -1,4 +1,4 @@
-// wsn messenger — frontend senza build: JS puro sopra i binding di Wails.
+// WSN Messenger — frontend senza build: JS puro sopra i binding di Wails.
 // window.go.main.App.* sono i metodi di app.go; window.runtime è il runtime Wails.
 "use strict";
 
@@ -16,13 +16,13 @@ const state = {
   pairMode: "qr",   // "qr" o "code" nella finestra di collegamento
   pairDismissed: false, // chiusa a mano: non riaprirla da sola
   ready: false,     // account iniziale già scelto (serve WAHA raggiungibile)
-  presences: new Map(),
   subscribed: new Set(),
   subscriptionTimers: new Set(),
   chats: [],        // ChatSummary da WAHA
   chatsGen: 0,      // sale a ogni azzeramento: scarta i caricamenti partiti prima
   meId: "",         // identità (me.id) vista per la sessione scelta, "" se nessuna
   current: null,    // chatId aperta
+  recentEvents: new Set(),
   seen: new Set(),  // id dei messaggi già mostrati (anti-doppioni)
   unread: new Set(),
   drafts: new Map(), // testo non inviato per account e chat: non segue l'utente altrove
@@ -146,46 +146,34 @@ function renderChats() {
   ul.replaceChildren();
   const list = state.chats.filter((c) => !q || (c.name || c.id).toLowerCase().includes(q));
   $("chat-count").textContent = `(${list.length})`;
-  for (const [title, contacts] of [
-    ["Online", list.filter(c => !isGroup(c.id) && state.presences.get(c.id))],
-    ["Non in linea", list.filter(c => !isGroup(c.id) && !state.presences.get(c.id))],
-    ["Gruppi", list.filter(c => isGroup(c.id))],
-  ]) {
-    const heading = document.createElement("li");
-    heading.className = "presence-heading";
-    heading.textContent = `${title} (${contacts.length})`;
-    ul.append(heading);
-    for (const c of contacts) {
-      const li = document.createElement("li");
-      li.dataset.id = c.id;
-      li.classList.toggle("active", c.id === state.current);
-      li.classList.toggle("unread", state.unread.has(c.id));
-      const dot = document.createElement("span");
-      dot.className = "dot" + (isGroup(c.id) ? " group" : state.presences.get(c.id) ? "" : " offline");
-      const who = document.createElement("div");
-      who.className = "who";
-      const name = document.createElement("div");
-      name.className = "name";
-      name.textContent = c.name || displayId(c.id);
-      const last = document.createElement("div");
-      last.className = "last";
-      appendText(last, preview(c.lastMessage));
-      who.append(name, last);
-      const avatar = document.createElement("span");
-      avatar.className = "contact-avatar";
-      avatar.textContent = isGroup(c.id) ? "👥" : "👤";
-      if (c.picture) {
-        const img = document.createElement("img");
-        img.alt = "";
-        img.addEventListener("error", () => img.remove());
-        img.src = c.picture;
-        avatar.append(img);
-      }
-      li.append(avatar, dot, who);
-      li.addEventListener("dblclick", () => openChat(c.id));
-      li.addEventListener("click", () => openChat(c.id));
-      ul.append(li);
+  for (const c of list) {
+    const li = document.createElement("li");
+    li.dataset.id = c.id;
+    li.classList.toggle("active", c.id === state.current);
+    li.classList.toggle("unread", state.unread.has(c.id));
+    const who = document.createElement("div");
+    who.className = "who";
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = c.name || displayId(c.id);
+    const last = document.createElement("div");
+    last.className = "last";
+    appendText(last, preview(c.lastMessage));
+    who.append(name, last);
+    const avatar = document.createElement("span");
+    avatar.className = "contact-avatar";
+    avatar.textContent = isGroup(c.id) ? "👥" : "👤";
+    if (c.picture) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.addEventListener("error", () => img.remove());
+      img.src = c.picture;
+      avatar.append(img);
     }
+    li.append(avatar, who);
+    li.addEventListener("dblclick", () => openChat(c.id));
+    li.addEventListener("click", () => openChat(c.id));
+    ul.append(li);
   }
 }
 
@@ -197,11 +185,10 @@ async function loadChats() {
     if (session !== state.session || gen !== state.chatsGen) return;
     state.chats = chats;
     renderChats();
-    subscribeContacts();
   } catch (e) { fail("chat", e); }
 }
 
-function subscribeContacts() {
+function subscribeTyping(chatID) {
   const session = state.session, gen = state.chatsGen;
   const current = () => session === state.session && gen === state.chatsGen;
   function subscribe(id, retry) {
@@ -220,11 +207,9 @@ function subscribeContacts() {
       fail("presenza contatto", err);
     });
   }
-  for (const c of state.chats) {
-    if (isGroup(c.id) || state.subscribed.has(c.id)) continue;
-    state.subscribed.add(c.id);
-    subscribe(c.id, true);
-  }
+  if (typeof chatID !== "string" || !chatID.trim() || isGroup(chatID) || state.subscribed.has(chatID)) return;
+  state.subscribed.add(chatID);
+  subscribe(chatID, true);
 }
 
 // Porta in cima la chat e aggiorna l'anteprima quando arriva un messaggio.
@@ -232,7 +217,6 @@ function bumpChat(m) {
   const r = bumpChatList(state.chats, m, state.current);
   state.chats = r.chats;
   if (r.created) refreshChatSummary(r.chatId);
-  subscribeContacts();
   if (r.unread) state.unread.add(r.chatId);
   renderChats();
 }
@@ -347,6 +331,7 @@ async function openChat(id) {
  const h = historyPage = {session: state.session, id, offset: 0, busy: true, done: false};
   saveDraft();
   state.current = id;
+  subscribeTyping(id);
   const k = draftKey(state.session, id);
   closePicker();
   $("text").value = state.drafts.get(k) || "";
@@ -666,7 +651,6 @@ function resetConvo() {
   stopTyping();
   Object.assign(state, { chats: [], current: null });
   state.chatsGen++;
-  state.presences.clear();
   state.subscribed.clear();
   for (const timer of state.subscriptionTimers) clearTimeout(timer);
   state.subscriptionTimers.clear();
@@ -677,7 +661,7 @@ function resetConvo() {
   $("log").replaceChildren();
   resetMessageSearch();
   $("text").value = "";
-  $("me-name").textContent = "wsn messenger";
+  $("me-name").textContent = "WSN Messenger";
   renderChats();
 }
 
@@ -774,7 +758,7 @@ async function showPair(view, { msg = "", start = "", forced = false } = {}) {
   if (!forced && (state.pairDismissed || state.pairView === "new")) return;
   state.pairView = view;
   $("pair").classList.remove("hidden");
-  $("pair-title").textContent = view === "new" ? "Nuovo account" : `Accedi a wsn messenger — ${label(state.session)}`;
+  $("pair-title").textContent = view === "new" ? "Nuovo account" : `Accedi a WSN Messenger — ${label(state.session)}`;
   $("pair-msg").textContent = msg;
   $("pair-msg").classList.toggle("hidden", !msg);
   $("pair-link").classList.toggle("hidden", view !== "link");
@@ -895,6 +879,17 @@ function onEvent(name, session, p) {
     if (session === state.session) refreshSession();
     return;
   }
+  // WAHA può notificare la stessa risposta come message e message.any.
+  if (name === "message") name = "message.any";
+  if (name === "message.any") {
+    if (!p || !chatOf(p)) return;
+    if (p.id) {
+      const key = JSON.stringify([session, p.id]);
+      if (state.recentEvents.has(key)) return;
+      state.recentEvents.add(key);
+      if (state.recentEvents.size > 512) state.recentEvents.delete(state.recentEvents.values().next().value);
+    }
+  }
   if (session !== state.session) {
     // Un altro account: solo il contatore nel selettore.
     if (name === "message.any" && !p.fromMe) {
@@ -908,7 +903,10 @@ function onEvent(name, session, p) {
       bumpChat(p);
       if (chatOf(p) === state.current) {
         appendMsg(p);
-        if (!p.fromMe) api.MarkSeen(session, state.current).catch(() => {});
+        if (!p.fromMe) {
+          subscribeTyping(state.current);
+          api.MarkSeen(session, state.current).catch(() => {});
+        }
       }
       break;
     }
@@ -918,11 +916,7 @@ function onEvent(name, session, p) {
       break;
     }
     case "presence.update": {
-      if (!isGroup(p.id)) {
-        state.presences.set(p.id, (p.presences || []).some(x => ["online", "typing", "recording"].includes(x.lastKnownPresence)));
-        renderChats();
-      }
-      if (p.id !== state.current) break;
+      if (!p?.id || p.id !== state.current) break;
       const typing = (p.presences || []).some((x) => x.lastKnownPresence === "typing");
       $("typing").textContent = nameOf(p.id) + " sta scrivendo...";
       $("typing").classList.toggle("hidden", !typing);
@@ -1054,7 +1048,10 @@ async function doInitAccount() {
 function onConnection(s, profile) {
   connections.set(profile, s);
   if (s !== "connected") {
-    if (splitAccount(state.session).profile === profile) setStatus("");
+    if (splitAccount(state.session).profile === profile) {
+      $("typing").classList.add("hidden");
+      setStatus("");
+    }
     return;
   }
   // Finché l'avvio non è riuscito, solo il server dell'account scelto lo
