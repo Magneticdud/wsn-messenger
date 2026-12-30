@@ -287,3 +287,18 @@ test("recupero ultimo profilo secondario ripristina lo stato selezionato", async
   assert.match(f.run('$("statusbar").textContent'), /WORKING/);
   assert.doesNotMatch(f.run('$("statusbar").textContent'), /non risponde/);
 });
+
+ test("live new chat enriches metadata without losing a newer preview or order", async () => {
+ const f = fixture();
+ f.run(`state.chats = [{id:"old@c.us"}]; let finishSummary; api.Chats = () => new Promise(resolve => { finishSummary = resolve; }); bumpChat({id:"m1",from:"new@c.us",body:"first"}); bumpChat({id:"m2",from:"new@c.us",body:"newer"}); finishSummary([{id:"new@c.us",name:"New",picture:"data:image/png;base64,photo",lastMessage:{body:"stale"}}]);`);
+ await flush();
+ assert.equal(f.run('state.chats[0].picture'), 'data:image/png;base64,photo');
+ assert.equal(f.run('state.chats[0].lastMessage.body'), 'newer');
+ assert.equal(f.run('state.chats.length'), 2);
+ });
+ test("new chat metadata ignores a response after account reset", async () => {
+ const f = fixture();
+ f.run(`let finishSummary; api.Chats = () => new Promise(resolve => { finishSummary = resolve; }); bumpChat({from:"new@c.us"}); resetConvo(); state.chats=[{id:"new@c.us",picture:"other"}]; finishSummary([{id:"new@c.us",picture:"old"}]);`);
+ await flush();
+ assert.equal(f.run('state.chats[0].picture'), 'other');
+ });
